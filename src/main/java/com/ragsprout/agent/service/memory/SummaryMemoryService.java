@@ -27,6 +27,19 @@ public class SummaryMemoryService implements SessionMemoryService {
     private final SiliconFlowClient siliconFlowClient;
     private final SessionRepository sessionRepository;
     private final Map<String, ChatSession> sessionStore = new ConcurrentHashMap<>();
+    /** 摘要压缩涉及一次 LLM 调用，放到后台线程避免阻塞流式回复的完成事件 */
+    private final java.util.concurrent.ExecutorService compressionExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "memory-compression");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private final java.util.Set<String> compressing = ConcurrentHashMap.newKeySet();
+
+    @jakarta.annotation.PreDestroy
+    public void shutdown() {
+        compressionExecutor.shutdownNow();
+    }
 
     @Override
     public List<ChatMessage> getMessages(String sessionId) {
@@ -52,14 +65,28 @@ public class SummaryMemoryService implements SessionMemoryService {
 
             int totalTokens = estimateTotalTokens(session);
             if (totalTokens > config.getTokenThreshold()) {
-                try {
-                    compress(session);
-                } catch (Exception e) {
-                    log.warn("Summary compression failed for session {}: {}",
-                            sessionId, e.getMessage());
-                }
+                scheduleCompression(session);
             }
         }
+    }
+
+    /** 异步压缩会话摘要；同一会话同时只允许一个后台任务 */
+    private void scheduleCompression(ChatSession session) {
+        String sessionId = session.getSessionId();
+        if (!compressing.add(sessionId)) {
+            return;
+        }
+        compressionExecutor.execute(() -> {
+            try {
+                synchronized (session) {
+                    compress(session);
+                }
+            } catch (Exception e) {
+                log.warn("Summary compression failed for session {}: {}", sessionId, e.getMessage());
+            } finally {
+                compressing.remove(sessionId);
+            }
+        });
     }
 
     @Override

@@ -104,7 +104,33 @@ class SummaryMemoryServiceTest {
         service.addMessage("s1", "assistant", "第一轮回答");
         service.addMessage("s1", "user", "第二轮问题");
 
-        verify(sessionRepository).updateSummary("s1", "压缩后的摘要");
+        verify(sessionRepository, org.mockito.Mockito.timeout(2000))
+                .updateSummary("s1", "压缩后的摘要");
+    }
+
+    @Test
+    void addMessageDoesNotBlockOnSummaryCompression() throws Exception {
+        when(sessionRepository.findSummary("s1")).thenReturn(null);
+        when(sessionRepository.findMessagesBySessionId("s1")).thenReturn(List.of());
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        when(client.chat(anyString(), anyString(), eq("summary-model"))).thenAnswer(inv -> {
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return "压缩后的摘要";
+        });
+        config.setTokenThreshold(1);
+        service = new SummaryMemoryService(config, client, sessionRepository);
+
+        long start = System.nanoTime();
+        service.addMessage("s1", "user", "第一轮问题");
+        service.addMessage("s1", "assistant", "第一轮回答");
+        service.addMessage("s1", "user", "第二轮问题");
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+
+        assertTrue(elapsedMs < 1000, "addMessage should not wait for summary LLM, took " + elapsedMs + "ms");
+
+        release.countDown();
+        verify(sessionRepository, org.mockito.Mockito.timeout(2000))
+                .updateSummary("s1", "压缩后的摘要");
     }
 
     @Test
