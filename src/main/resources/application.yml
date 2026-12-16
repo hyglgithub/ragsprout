@@ -1,10 +1,10 @@
 spring:
   application:
-    name: wok-rag-agent
+    name: ragsprout
   profiles:
     active: dev
   datasource:
-    url: jdbc:sqlite:data/wok-rag.db
+    url: jdbc:sqlite:data/ragsprout.db
     driver-class-name: org.sqlite.JDBC
   sql:
     init:
@@ -12,8 +12,8 @@ spring:
       schema-locations: classpath:schema.sql
   servlet:
     multipart:
-      max-file-size: 50MB
-      max-request-size: 50MB
+      max-file-size: 100MB
+      max-request-size: 105MB
 
 server:
   port: 8080
@@ -25,6 +25,8 @@ siliconflow:
   embedding-model: Qwen/Qwen3-Embedding-8B
   chat-model: Qwen/Qwen3-32B
   reranker-model: BAAI/bge-reranker-v2-m3
+  stream-max-tokens: 2048
+  thinking-max-tokens: 8192
 
 # Milvus Configuration
 milvus:
@@ -40,6 +42,7 @@ rag:
   dense-recall-top-k: 20
   sparse-recall-top-k: 20
   rrf-k: 60
+  stream-timeout-ms: 300000
 
 # Memory Configuration
 memory:
@@ -69,7 +72,7 @@ management:
   endpoints:
     web:
       cors:
-        allowed-origins: http://localhost:5173
+        allowed-origins: http://localhost:8090
       exposure:
         include: health,info,prometheus
   endpoint:

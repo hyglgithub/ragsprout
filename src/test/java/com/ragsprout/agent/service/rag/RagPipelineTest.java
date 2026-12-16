@@ -206,6 +206,110 @@ class RagPipelineTest {
     }
 
     @Test
+    void testStreamingFailurePersistsQuestionAndPartialAnswer() {
+        when(promptService.getSystemPrompt()).thenReturn("sys");
+        when(sessionMemoryService.getMessages("session-1")).thenReturn(List.of());
+        when(embeddingService.embed(anyString())).thenReturn(new double[]{0.1});
+        when(hybridSearchService.hybridSearch(any(), anyString())).thenReturn(List.of());
+        when(queryRewriter.rewrite(any(), anyString())).thenReturn("q");
+        doAnswer(inv -> {
+            SiliconFlowClient.StreamCallback cb = inv.getArgument(3);
+            cb.onError(new RuntimeException("upstream broken"), "部分回答");
+            return null;
+        }).when(siliconFlowClient).streamChat(anyString(), anyString(), anyBoolean(),
+                any(SiliconFlowClient.StreamCallback.class));
+
+        java.util.concurrent.atomic.AtomicReference<Exception> error = new java.util.concurrent.atomic.AtomicReference<>();
+        ragPipeline.executeStreaming("我的问题", "session-1", new RagPipeline.StreamCallback() {
+            @Override
+            public void onToken(String token) {
+            }
+
+            @Override
+            public void onComplete(RagResponse response) {
+            }
+
+            @Override
+            public void onError(Exception e) {
+                error.set(e);
+            }
+        });
+
+        assertNotNull(error.get());
+        verify(sessionMemoryService).addMessage("session-1", "user", "我的问题");
+        verify(sessionMemoryService).addMessage("session-1", "assistant", "部分回答");
+        verify(sessionRepository).saveMessage(eq("session-1"), eq("user"), eq("我的问题"), any());
+        verify(sessionRepository).saveMessage(eq("session-1"), eq("assistant"), eq("部分回答"),
+                any(), any(), any(), any());
+    }
+
+    @Test
+    void testStreamingFailureWithoutPartialPersistsQuestionOnly() {
+        when(promptService.getSystemPrompt()).thenReturn("sys");
+        when(sessionMemoryService.getMessages("session-1")).thenReturn(List.of());
+        when(embeddingService.embed(anyString())).thenReturn(new double[]{0.1});
+        when(hybridSearchService.hybridSearch(any(), anyString())).thenReturn(List.of());
+        when(queryRewriter.rewrite(any(), anyString())).thenReturn("q");
+        doAnswer(inv -> {
+            SiliconFlowClient.StreamCallback cb = inv.getArgument(3);
+            cb.onError(new RuntimeException("upstream broken"), "");
+            return null;
+        }).when(siliconFlowClient).streamChat(anyString(), anyString(), anyBoolean(),
+                any(SiliconFlowClient.StreamCallback.class));
+
+        ragPipeline.executeStreaming("我的问题", "session-1", new RagPipeline.StreamCallback() {
+            @Override
+            public void onToken(String token) {
+            }
+
+            @Override
+            public void onComplete(RagResponse response) {
+            }
+
+            @Override
+            public void onError(Exception e) {
+            }
+        });
+
+        verify(sessionRepository).saveMessage(eq("session-1"), eq("user"), eq("我的问题"), any());
+        verify(sessionRepository, never()).saveMessage(eq("session-1"), eq("assistant"), anyString(),
+                any(), any(), any(), any());
+    }
+
+    @Test
+    void testStreamingToolFailurePersistsQuestionAndPartialAnswer() {
+        when(intentClassifier.classify(any(), anyString()))
+                .thenReturn(new IntentClassifier.IntentResult(IntentClassifier.INTENT_TOOL, 0.95));
+        when(promptService.getSystemPrompt()).thenReturn("sys");
+        doAnswer(inv -> {
+            SiliconFlowClient.StreamCallback cb = inv.getArgument(2);
+            cb.onError(new RuntimeException("boom"), "部分工具结果");
+            return null;
+        }).when(functionCallService).chatWithToolsStreaming(anyString(), anyString(),
+                any(SiliconFlowClient.StreamCallback.class));
+
+        ragPipeline.executeStreaming("查一下订单", "session-1", new RagPipeline.StreamCallback() {
+            @Override
+            public void onToken(String token) {
+            }
+
+            @Override
+            public void onComplete(RagResponse response) {
+            }
+
+            @Override
+            public void onError(Exception e) {
+            }
+        });
+
+        verify(sessionMemoryService).addMessage("session-1", "user", "查一下订单");
+        verify(sessionMemoryService).addMessage("session-1", "assistant", "部分工具结果");
+        verify(sessionRepository).saveMessage(eq("session-1"), eq("user"), eq("查一下订单"), any());
+        verify(sessionRepository).saveMessage(eq("session-1"), eq("assistant"), eq("部分工具结果"),
+                any(), any(), any(), any());
+    }
+
+    @Test
     void testPersistedMessageCountIncludesExistingMessages() {
         when(embeddingService.embed(anyString())).thenReturn(new double[]{0.1});
         when(hybridSearchService.hybridSearch(any(), anyString())).thenReturn(List.of());

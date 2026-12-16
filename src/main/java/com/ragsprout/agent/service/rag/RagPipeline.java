@@ -379,12 +379,7 @@ public class RagPipeline {
                         }
                         String thinkingText = thinkingBuffer.length() > 0
                                 ? thinkingBuffer.toString() : null;
-                        Integer thinkingSeconds = null;
-                        if (thinkingText != null) {
-                            long start = thinkingWindow[0] > 0 ? thinkingWindow[0] : System.currentTimeMillis();
-                            long end = thinkingWindow[1] > 0 ? thinkingWindow[1] : System.currentTimeMillis();
-                            thinkingSeconds = (int) Math.max(1, Math.round((end - start) / 1000.0));
-                        }
+                        Integer thinkingSeconds = resolveThinkingSeconds(thinkingText, thinkingWindow);
                         persistToSqlite(sessionId, question, fullContent, response.getCitations(),
                                 thinkingText, thinkingSeconds,
                                 finalSearchHits.isEmpty() ? null : finalSearchHits);
@@ -393,6 +388,10 @@ public class RagPipeline {
 
                     @Override
                     public void onError(Exception e, String partialContent) {
+                        String thinkingText = thinkingBuffer.length() > 0
+                                ? thinkingBuffer.toString() : null;
+                        persistFailedStream(sessionId, question, partialContent, thinkingText,
+                                resolveThinkingSeconds(thinkingText, thinkingWindow));
                         callback.onError(e);
                     }
                 });
@@ -432,6 +431,7 @@ public class RagPipeline {
 
                     @Override
                     public void onError(Exception e, String partialContent) {
+                        persistFailedStream(sessionId, question, partialContent, null, null);
                         callback.onError(e);
                     }
                 });
@@ -587,6 +587,43 @@ public class RagPipeline {
     private void persistToSqlite(String sessionId, String question, String answer,
                               java.util.List<RagResponse.CitationInfo> citations) {
         persistToSqlite(sessionId, question, answer, citations, null, null, null);
+    }
+
+    /**
+     * 流式中断时保存已发生的轮次：用户问题必存，已生成的部分回答（非空时）一并保存，
+     * 避免刷新/重连后用户提问与已看到的内容消失。
+     */
+    private void persistFailedStream(String sessionId, String question, String partialAnswer,
+                                     String thinking, Integer thinkingSeconds) {
+        if (sessionId == null) {
+            return;
+        }
+        boolean hasAnswer = partialAnswer != null && !partialAnswer.isBlank();
+        sessionMemoryService.addMessage(sessionId, "user", question);
+        if (hasAnswer) {
+            sessionMemoryService.addMessage(sessionId, "assistant", partialAnswer);
+        }
+        try {
+            String title = question.length() > 50 ? question.substring(0, 50) + "..." : question;
+            int messageCount = sessionRepository.countMessages(sessionId) + (hasAnswer ? 2 : 1);
+            sessionRepository.updateSessionOnMessage(sessionId, title, messageCount);
+            sessionRepository.saveMessage(sessionId, "user", question, null);
+            if (hasAnswer) {
+                sessionRepository.saveMessage(sessionId, "assistant", partialAnswer,
+                        new ArrayList<>(), thinking, thinkingSeconds, null);
+            }
+        } catch (Exception e) {
+            log.warn("Failed to persist interrupted stream to SQLite: {}", e.getMessage());
+        }
+    }
+
+    private Integer resolveThinkingSeconds(String thinkingText, long[] thinkingWindow) {
+        if (thinkingText == null) {
+            return null;
+        }
+        long start = thinkingWindow[0] > 0 ? thinkingWindow[0] : System.currentTimeMillis();
+        long end = thinkingWindow[1] > 0 ? thinkingWindow[1] : System.currentTimeMillis();
+        return (int) Math.max(1, Math.round((end - start) / 1000.0));
     }
 
     /** 持久化问答；同时保存思考过程、思考耗时与智能搜索命中的文档列表，供刷新后还原 */
