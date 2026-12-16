@@ -1,0 +1,597 @@
+import { translate, type TranslationMessage } from '../../i18n/index.js'
+import { requireLogin } from '../auth.js'
+import { showToast } from '../../components/base/toastState.js'
+import { useSettings } from '../settings.js'
+import { knowledgeViewerUrl } from '../../utils/viewerUrl.js'
+import { readServerSentEvents } from './sse.js'
+import type {
+  ApiErrorBody,
+  CreateMessageRequest,
+  FileObject,
+  FilePurpose,
+  MessageStreamEvent,
+  TextCitation,
+  WebSearchResult,
+} from './types.js'
+
+/**
+ * 与 RagSprout 后端通信：使用相对路径，开发环境由 rspack dev server 代理到 8080，
+ * 生产环境与后端同源。保留 chat-demo 原有的请求 / 流式事件类型，界面层无需改动。
+ */
+export const API_ORIGIN = ''
+const BASE_URL = '/api'
+
+export type ApiErrorKind =
+  /** 非 2xx 响应 */
+  | 'http'
+  /** 流中返回的错误帧（如等待生成超时），随后连接关闭 */
+  | 'stream'
+  /** 请求没有到达服务端（断网、跨域被拦截等） */
+  | 'network'
+  /** 流在 message_stop 之前结束 */
+  | 'interrupted'
+  /** 响应不符合协议（如非 SSE 响应） */
+  | 'protocol'
+
+export class ApiError extends Error {
+  readonly localMessage?: TranslationMessage
+
+  constructor(
+    readonly kind: ApiErrorKind,
+    message: string | TranslationMessage,
+    readonly status?: number
+  ) {
+    super(typeof message === 'string' ? message : translate(message.key, message.params))
+    this.name = 'ApiError'
+    this.localMessage = typeof message === 'string' ? undefined : message
+  }
+}
+
+/** 访问令牌由设置保存；后端开启鉴权时以 X-API-Key 发送 */
+const authHeaders = (): Record<string, string> => {
+  const key = useSettings.getState().apiKey
+  return key ? { 'X-API-Key': key } : {}
+}
+
+const isErrorBody = (value: unknown): value is ApiErrorBody =>
+  typeof value === 'object' &&
+  value !== null &&
+  'error' in value &&
+  typeof (value as ApiErrorBody).error?.message === 'string'
+
+const readErrorResponse = async (
+  response: Response,
+  kind: 'http' | 'protocol' = 'http',
+  fallback = response.statusText
+): Promise<ApiError> => {
+  const text = await response.text().catch(() => '')
+  let message = text || fallback
+  try {
+    const body = JSON.parse(text) as {
+      error?: { message?: string }
+      errorMessage?: string
+      message?: string
+    }
+    if (isErrorBody(body)) {
+      message = body.error.message
+    } else if (typeof body.errorMessage === 'string') {
+      message = body.errorMessage
+    } else if (typeof body.message === 'string') {
+      message = body.message
+    }
+  } catch {
+    // 非 JSON 响应体直接展示原文
+  }
+  return new ApiError(kind, message, response.status)
+}
+
+export const request = async (url: string, init: RequestInit): Promise<Response> => {
+  let response: Response
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        ...authHeaders(),
+        ...(init.headers as Record<string, string> | undefined),
+      },
+    })
+  } catch (error) {
+    if (init.signal?.aborted) {
+      throw error
+    }
+    throw new ApiError('network', error instanceof Error ? error.message : String(error))
+  }
+  if (response.status === 401 || response.status === 403) {
+    requireLogin()
+  }
+  if (!response.ok) {
+    throw await readErrorResponse(response)
+  }
+  return response
+}
+
+/** 普通 JSON 接口：附带访问令牌，401 / 403 时唤起登录框 */
+export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      ...authHeaders(),
+      ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+      ...(options.headers as Record<string, string>),
+    },
+  })
+
+  if (response.status === 401 || response.status === 403) {
+    requireLogin()
+    throw new ApiError('http', 'Unauthorized', response.status)
+  }
+  if (!response.ok) {
+    throw await readErrorResponse(response)
+  }
+  if (response.status === 204) {
+    return undefined as T
+  }
+  return response.json() as Promise<T>
+}
+
+/** 校验访问令牌：后端未开启鉴权时任何值都通过，开启时与自动生成的 Token 比对 */
+export const verifyApiKey = async (apiKey: string, signal?: AbortSignal): Promise<void> => {
+  const response = await fetch(`${BASE_URL}/auth/status`, {
+    method: 'GET',
+    headers: apiKey ? { 'X-API-Key': apiKey } : {},
+    signal,
+  })
+  if (!response.ok) {
+    throw await readErrorResponse(response)
+  }
+  const body = (await response.json().catch(() => ({}))) as { authenticated?: boolean }
+  if (!body.authenticated) {
+    throw new ApiError('http', 'Invalid token', 401)
+  }
+}
+
+/**
+ * 附件上传：普通文档直接上传到知识库（返回文档 ID，发送消息时作为 docIds 优先检索）；
+ * 图片暂不进入知识库（后端无法从图片提取文本），仅在本地登记用于消息内展示。
+ */
+export const uploadFile = async (
+  apiKey: string,
+  file: File,
+  purpose: FilePurpose | null,
+  signal?: AbortSignal
+): Promise<FileObject> => {
+  void apiKey
+  if (purpose === null) {
+    return {
+      id: `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      type: 'file',
+      size_bytes: file.size,
+      created_at: new Date().toISOString(),
+      filename: file.name,
+      mime_type: file.type,
+    }
+  }
+  const body = new FormData()
+  body.append('file', file)
+  const uploaded = await apiFetch<{
+    id: string
+    name?: string
+    indexed?: boolean
+  }>('/api/documents/upload', { method: 'POST', body, signal })
+  if (uploaded.indexed === false) {
+    showToast(translate('knowledgeUploadNotIndexed'))
+  }
+  return {
+    id: uploaded.id,
+    type: 'file',
+    size_bytes: file.size,
+    created_at: new Date().toISOString(),
+    filename: uploaded.name || file.name,
+    mime_type: file.type,
+  }
+}
+
+/** 本地附件没有远端文件可删，保留接口供现有调用方使用 */
+export const deleteFile = async (apiKey: string, fileId: string): Promise<void> => {
+  void apiKey
+  void fileId
+}
+
+type BackendCitation = {
+  index?: number
+  source?: string
+  sourceUrl?: string
+  chunkContent?: string
+}
+
+type BackendRagResponse = {
+  answer?: string
+  sessionId?: string
+  citations?: BackendCitation[] | null
+}
+
+/**
+ * 知识库分段的 source_url 形如 /knowledge/{docId}/chunks，
+ * 转成独立查看页地址（新标签页整页显示 viewer）。
+ */
+const citationUrl = (raw: string | undefined): string => {
+  if (!raw) {
+    return ''
+  }
+  if (/^https?:\/\//i.test(raw)) {
+    return raw
+  }
+  const knowledge = /^\/knowledge\/([^/]+)\/chunks$/.exec(raw)
+  if (knowledge) {
+    try {
+      return knowledgeViewerUrl(decodeURIComponent(knowledge[1]))
+    } catch {
+      return knowledgeViewerUrl(knowledge[1])
+    }
+  }
+  if (!raw.startsWith('/')) {
+    return ''
+  }
+  try {
+    return new URL(raw, window.location.origin).toString()
+  } catch {
+    return ''
+  }
+}
+
+/** 后端引用转成 chat-demo 的正文引用结构；没有可打开地址的引用不展示 */
+export const toTextCitation = (citation: BackendCitation): TextCitation | null => {
+  const url = citationUrl(citation.sourceUrl)
+  if (!url) {
+    return null
+  }
+  return {
+    type: 'web_search_result_location',
+    url,
+    title: citation.source?.trim() || null,
+    cited_text: citation.chunkContent ?? '',
+    encrypted_index: '',
+    markerIndex: typeof citation.index === 'number' ? citation.index : undefined,
+  }
+}
+
+/** 历史消息里的引用 JSON 与流式 done 事件使用同一结构 */
+export const mapCitations = (citations: BackendCitation[] | null | undefined): TextCitation[] =>
+  (citations ?? []).flatMap((citation) => {
+    const mapped = toTextCitation(citation)
+    return mapped ? [mapped] : []
+  })
+
+export type BackendSearchHit = {
+  docId?: string
+  chunkId?: string
+  name?: string
+  sourceUrl?: string
+  chunkText?: string
+  score?: number
+  uploadTime?: string | null
+}
+
+type BackendSearchPayload = {
+  query?: string
+  results?: BackendSearchHit[]
+}
+
+/** SQLite datetime('now') 转 RFC 3339，供来源卡片展示日期 */
+const rfc3339 = (value: string | null | undefined): string | null => {
+  if (!value) {
+    return null
+  }
+  const text = value.trim()
+  if (!text) {
+    return null
+  }
+  return /^\d{4}-\d{2}-\d{2}T/.test(text) ? text : `${text.replace(' ', 'T')}Z`
+}
+
+/** 文档命中跳转地址；同一文档的多个分段按 URL 去重成一张卡片 */
+const documentUrl = (hit: BackendSearchHit): string => {
+  const bySource = citationUrl(hit.sourceUrl)
+  if (bySource) {
+    return bySource
+  }
+  if (hit.docId) {
+    return knowledgeViewerUrl(hit.docId)
+  }
+  return ''
+}
+
+/** 后端文档命中转成 chat-demo 搜索结果卡片所需的字段 */
+const toWebSearchResult = (hit: BackendSearchHit, url: string): WebSearchResult => ({
+  type: 'web_search_result',
+  title: hit.name?.trim() || '知识库文档',
+  url,
+  snippet: hit.chunkText ?? '',
+  site_icon: null,
+  site_name: '知识库',
+  encrypted_content: '',
+  page_age: rfc3339(hit.uploadTime),
+})
+
+/** 后端命中的分段按文档 URL 去重后转成来源卡片（流式事件与历史消息共用） */
+export const toKnowledgeSearchResults = (hits: BackendSearchHit[]): WebSearchResult[] => {
+  const seen = new Set<string>()
+  const results: WebSearchResult[] = []
+  for (const hit of hits) {
+    const url = documentUrl(hit)
+    if (!url || seen.has(url)) {
+      continue
+    }
+    seen.add(url)
+    results.push(toWebSearchResult(hit, url))
+  }
+  return results
+}
+
+const ZERO_USAGE = {
+  input_tokens: 0,
+  cache_creation_input_tokens: 0,
+  cache_read_input_tokens: 0,
+  output_tokens: 0,
+}
+
+/** 从请求消息里取出本轮问题文本；附件块不发送给 RAG 后端 */
+const extractQuestion = (body: CreateMessageRequest): string => {
+  for (let i = body.messages.length - 1; i >= 0; i -= 1) {
+    const message = body.messages[i]
+    if (message.role !== 'user') {
+      continue
+    }
+    if (typeof message.content === 'string') {
+      return message.content
+    }
+    return message.content
+      .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+      .join('\n')
+  }
+  return ''
+}
+
+const titleFromQuestion = (question: string): string => {
+  const clean = question.replace(/\s+/g, ' ').trim()
+  return clean.length > 30 ? `${clean.slice(0, 30)}…` : clean
+}
+
+/** 收集本轮用户消息里附带的文档 ID（图片附件为本地 id，不参与知识库过滤） */
+const extractAttachedDocIds = (body: CreateMessageRequest): string[] => {
+  const messages = body.messages
+  if (!Array.isArray(messages)) {
+    return []
+  }
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (!message || message.role !== 'user' || !Array.isArray(message.content)) {
+      continue
+    }
+    return message.content.flatMap((block) =>
+      block.type === 'document' && block.source?.type === 'file' && block.source.file_id
+        ? [block.source.file_id]
+        : []
+    )
+  }
+  return []
+}
+
+/**
+ * POST /api/rag/stream，把后端的 token / done / error 事件翻译成 chat-demo 的
+ * Anthropic 兼容流式事件，界面层（思考区、引用角标、续写）无需感知后端协议。
+ */
+export async function* streamMessage(
+  apiKey: string,
+  body: CreateMessageRequest,
+  signal: AbortSignal,
+  sessionId?: string
+): AsyncGenerator<MessageStreamEvent> {
+  void apiKey
+  const question = extractQuestion(body)
+  const search = body.tools.some((tool) => tool.type === 'deepseek_web_search')
+  const docIds = extractAttachedDocIds(body)
+  const response = await fetch(`${BASE_URL}/rag/stream`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      ...authHeaders(),
+    },
+    body: JSON.stringify({
+      question,
+      sessionId,
+      thinking: body.thinking.type === 'enabled',
+      search,
+      ...(docIds.length > 0 ? { docIds } : {}),
+    }),
+    signal,
+  })
+
+  if (response.status === 401 || response.status === 403) {
+    requireLogin()
+    throw new ApiError('http', 'Unauthorized', response.status)
+  }
+  if (!response.ok) {
+    throw await readErrorResponse(response)
+  }
+  const contentType = response.headers.get('Content-Type') ?? ''
+  if (!response.body || !contentType.includes('text/event-stream')) {
+    throw await readErrorResponse(response, 'protocol', '')
+  }
+
+  yield {
+    type: 'message_start',
+    message: { id: sessionId ?? 'ragsprout', model: body.model, usage: ZERO_USAGE },
+  }
+
+  // 后端先发 thinking（启用思考时），再发 token；对应到 chat-demo 的思考块 + 正文块
+  let nextIndex = 0
+  let blockIndex = -1
+  let blockKind: 'none' | 'thinking' | 'text' = 'none'
+  let answerLength = 0
+
+  for await (const { event, data } of readServerSentEvents(response.body, signal)) {
+    if (event === 'search') {
+      let payload: BackendSearchPayload
+      try {
+        payload = JSON.parse(data) as BackendSearchPayload
+      } catch {
+        throw new ApiError('protocol', data)
+      }
+      // 文档命中按 URL 去重（同一文档的多个分段只保留一张卡片）
+      const results = toKnowledgeSearchResults(payload.results ?? [])
+      if (blockKind !== 'none') {
+        yield { type: 'content_block_stop', index: blockIndex }
+        blockKind = 'none'
+      }
+      const query = payload.query || question
+      const toolId = `doc-search-${nextIndex}`
+      const toolIndex = nextIndex++
+      yield {
+        type: 'content_block_start',
+        index: toolIndex,
+        content_block: {
+          type: 'server_tool_use',
+          id: toolId,
+          name: 'deepseek_web_search',
+          input: { action: 'search', query, queries: [query] },
+          caller: { type: 'direct' },
+          kind: 'search',
+        },
+      }
+      yield { type: 'content_block_stop', index: toolIndex }
+      const resultIndex = nextIndex++
+      yield {
+        type: 'content_block_start',
+        index: resultIndex,
+        content_block: {
+          type: 'web_search_tool_result',
+          tool_use_id: toolId,
+          content: results,
+          kind: 'search',
+        },
+      }
+      yield { type: 'content_block_stop', index: resultIndex }
+      continue
+    }
+    if (event === 'thinking') {
+      if (!data) {
+        continue
+      }
+      if (blockKind !== 'thinking') {
+        if (blockKind === 'text') {
+          yield { type: 'content_block_stop', index: blockIndex }
+        }
+        blockIndex = nextIndex++
+        blockKind = 'thinking'
+        yield {
+          type: 'content_block_start',
+          index: blockIndex,
+          content_block: { type: 'thinking', thinking: '', signature: '' },
+        }
+      }
+      yield {
+        type: 'content_block_delta',
+        index: blockIndex,
+        delta: { type: 'thinking_delta', thinking: data },
+      }
+      continue
+    }
+    if (event === 'token') {
+      if (!data) {
+        continue
+      }
+      if (blockKind !== 'text') {
+        if (blockKind === 'thinking') {
+          yield { type: 'content_block_stop', index: blockIndex }
+        }
+        blockIndex = nextIndex++
+        blockKind = 'text'
+        yield {
+          type: 'content_block_start',
+          index: blockIndex,
+          content_block: { type: 'text', text: '' },
+        }
+      }
+      answerLength += data.length
+      yield {
+        type: 'content_block_delta',
+        index: blockIndex,
+        delta: { type: 'text_delta', text: data },
+      }
+      continue
+    }
+    if (event === 'done') {
+      let payload: BackendRagResponse
+      try {
+        payload = JSON.parse(data) as BackendRagResponse
+      } catch {
+        throw new ApiError('protocol', data)
+      }
+      // 工具路径在未触发工具调用时只发 done，正文需要在这里补发
+      if (answerLength === 0 && payload.answer) {
+        if (blockKind !== 'text') {
+          if (blockKind === 'thinking') {
+            yield { type: 'content_block_stop', index: blockIndex }
+          }
+          blockIndex = nextIndex++
+          blockKind = 'text'
+          yield {
+            type: 'content_block_start',
+            index: blockIndex,
+            content_block: { type: 'text', text: '' },
+          }
+        }
+        answerLength = payload.answer.length
+        yield {
+          type: 'content_block_delta',
+          index: blockIndex,
+          delta: { type: 'text_delta', text: payload.answer },
+        }
+      }
+      if (blockKind === 'none') {
+        blockIndex = nextIndex++
+        blockKind = 'text'
+        yield {
+          type: 'content_block_start',
+          index: blockIndex,
+          content_block: { type: 'text', text: '' },
+        }
+      }
+      if (blockKind === 'text') {
+        for (const citation of mapCitations(payload.citations)) {
+          yield {
+            type: 'content_block_delta',
+            index: blockIndex,
+            delta: { type: 'citations_delta', citation },
+          }
+        }
+      }
+      yield { type: 'content_block_stop', index: blockIndex }
+      yield {
+        type: 'message_delta',
+        delta: {
+          stop_reason: 'end_turn',
+          stop_sequence: null,
+          title: titleFromQuestion(question),
+        },
+        usage: ZERO_USAGE,
+      }
+      yield { type: 'message_stop' }
+      return
+    }
+    if (event === 'error') {
+      let message = data
+      try {
+        const payload = JSON.parse(data) as { message?: string; errorMessage?: string }
+        message = payload.message || payload.errorMessage || message
+      } catch {
+        // 非 JSON 错误帧直接使用原文
+      }
+      throw new ApiError('stream', message)
+    }
+  }
+  // 服务端没有提供错误内容时保持为空，不推测断流原因。
+  throw new ApiError('interrupted', '')
+}

@@ -100,10 +100,20 @@ public class DocumentController {
 
         Map<String, Object> existing = documentRepository.findByHash(fileHash);
         if (existing != null) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
-                    "error", "DUPLICATE_FILE",
-                    "message", "文件已存在: " + existing.get("name")
-            ));
+            // 重复上传按幂等处理：返回已有文档信息，便于聊天附件等场景直接引用该文档
+            int existingChunks = existing.get("chunk_count") instanceof Number n ? n.intValue() : 0;
+            Map<String, Object> duplicate = new LinkedHashMap<>();
+            duplicate.put("id", existing.get("doc_id"));
+            duplicate.put("name", existing.get("name"));
+            duplicate.put("source", existing.get("source"));
+            duplicate.put("uploadTime", existing.get("upload_time"));
+            duplicate.put("chunkCount", existingChunks);
+            duplicate.put("folderId", existing.get("folder_id"));
+            duplicate.put("sortOrder", existing.get("sort_order") instanceof Number n ? n.intValue() : 0);
+            duplicate.put("indexed", existingChunks > 0);
+            duplicate.put("duplicate", true);
+            duplicate.put("warning", "文件已存在，已定位到原文档");
+            return ResponseEntity.ok(duplicate);
         }
 
         // Step 1-4: Prepare parse, chunk and embeddings first (no side effects yet).

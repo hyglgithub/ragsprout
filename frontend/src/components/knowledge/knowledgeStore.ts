@@ -259,6 +259,8 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => {
           setActiveDoc(first.id)
           if (!first.indexed) {
             showToast(translate('knowledgeUploadNotIndexed'))
+          } else if (first.duplicate) {
+            showToast(translate('knowledgeUploadDuplicate'))
           } else {
             showToast(translate('uploadSuccess'))
           }

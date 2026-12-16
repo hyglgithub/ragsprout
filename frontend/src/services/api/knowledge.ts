@@ -34,6 +34,7 @@ export type KnowledgeSearchHit = {
 export type UploadResult = KnowledgeDoc & {
   indexed: boolean
   warning?: string
+  duplicate?: boolean
 }
 
 export type DeleteFolderResult = {

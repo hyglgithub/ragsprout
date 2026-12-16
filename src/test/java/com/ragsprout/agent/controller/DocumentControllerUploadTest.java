@@ -105,6 +105,34 @@ class DocumentControllerUploadTest {
     }
 
     @Test
+    void duplicateUploadReturnsExistingDocumentWithoutSideEffects() {
+        MultipartFile file = file();
+        java.util.Map<String, Object> existing = new java.util.HashMap<>();
+        existing.put("doc_id", "doc-existing");
+        existing.put("name", "doc.txt");
+        existing.put("source", "用户上传");
+        existing.put("upload_time", "2026-12-16 10:00:00");
+        existing.put("chunk_count", 3);
+        existing.put("folder_id", null);
+        existing.put("sort_order", 1000);
+        when(documentRepository.findByHash(anyString())).thenReturn(existing);
+
+        ResponseEntity<Map<String, Object>> response = controller.uploadDocument(file, null, null);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("doc-existing", response.getBody().get("id"));
+        assertEquals(true, response.getBody().get("duplicate"));
+        assertEquals(true, response.getBody().get("indexed"));
+        assertEquals(3, response.getBody().get("chunkCount"));
+        assertNotNull(response.getBody().get("warning"));
+        verify(documentService, never()).parseFile(any());
+        verify(milvusClient, never()).insert(anyList());
+        verify(documentRepository, never()).save(anyString(), anyString(), anyString(), anyInt(),
+                anyString(), anyString(), any(), anyInt());
+        verify(fileStorageService, never()).store(anyString(), anyString(), any());
+    }
+
+    @Test
     void keepsUnparsedDocumentWithoutIndexing() {
         MultipartFile file = file();
         when(documentRepository.findByHash(anyString())).thenReturn(null);
