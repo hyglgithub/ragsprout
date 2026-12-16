@@ -206,6 +206,32 @@ class RagPipelineTest {
     }
 
     @Test
+    void testCitationSourceUsesRenamedDocumentName() {
+        when(embeddingService.embed(anyString())).thenReturn(new double[]{0.1});
+        when(queryRewriter.rewrite(any(), anyString())).thenReturn("q");
+
+        SearchResult hit = new SearchResult();
+        hit.setChunkId("101");
+        hit.setContent("退货政策内容");
+        hit.setScore(0.9);
+        hit.setMetadata(Map.of(
+                "doc_id", "doc-1",
+                "source", "旧文件名.md",
+                "source_url", "/knowledge/doc-1/chunks"));
+        when(hybridSearchService.hybridSearch(any(), anyString())).thenReturn(List.of(hit));
+        when(documentRepository.findNameByDocId("doc-1")).thenReturn("新文件名.md");
+        when(promptService.getSystemPrompt()).thenReturn("sys");
+        when(promptService.buildUserPrompt(anyList(), anyString())).thenReturn("prompt");
+        when(functionCallService.chatWithTools(anyString(), anyString())).thenReturn("答案见资料[1]");
+
+        RagResponse result = ragPipeline.execute("退货政策是什么？", "session-1");
+
+        assertNotNull(result.getCitations());
+        assertEquals(1, result.getCitations().size());
+        assertEquals("新文件名.md", result.getCitations().get(0).getSource());
+    }
+
+    @Test
     void testStreamingFailurePersistsQuestionAndPartialAnswer() {
         when(promptService.getSystemPrompt()).thenReturn("sys");
         when(sessionMemoryService.getMessages("session-1")).thenReturn(List.of());

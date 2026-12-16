@@ -515,14 +515,32 @@ public class RagPipeline {
 
     private List<Chunk> convertToChunks(List<SearchResult> searchResults) {
         List<Chunk> chunks = new ArrayList<>();
+        // Milvus 中 chunk 的 source 是入库时的文件名，文档重命名后不会同步；
+        // 引用/来源优先使用 SQLite documents 表中的最新名称
+        Map<String, String> docNames = new HashMap<>();
         for (SearchResult result : searchResults) {
+            Map<String, String> metadata = result.getMetadata() != null
+                    ? result.getMetadata() : Map.of();
+            String source = metadata.getOrDefault("source", "unknown");
+            String docId = metadata.getOrDefault("doc_id", "");
+            if (!docId.isEmpty()) {
+                String resolved = docNames.get(docId);
+                if (resolved == null) {
+                    String name = documentRepository.findNameByDocId(docId);
+                    resolved = name != null ? name : "";
+                    docNames.put(docId, resolved);
+                }
+                if (!resolved.isEmpty()) {
+                    source = resolved;
+                }
+            }
             Chunk chunk = new Chunk();
             chunk.setId(result.getChunkId());
             chunk.setContent(result.getContent());
-            chunk.setSource(result.getMetadata().getOrDefault("source", "unknown"));
-            chunk.setSourceUrl(result.getMetadata().getOrDefault("source_url", ""));
+            chunk.setSource(source);
+            chunk.setSourceUrl(metadata.getOrDefault("source_url", ""));
             chunk.setUpdateTime(java.time.LocalDate.now().toString());
-            chunk.setMetadata(result.getMetadata());
+            chunk.setMetadata(metadata);
             chunks.add(chunk);
         }
         return chunks;
