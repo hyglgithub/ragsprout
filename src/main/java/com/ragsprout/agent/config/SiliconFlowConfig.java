@@ -15,4 +15,6 @@ public class SiliconFlowConfig {
     private int streamMaxTokens = 2048;
     /** 流式回复的 completion token 上限（思考模式，reasoning_content 与正文共享） */
     private int thinkingMaxTokens = 8192;
+    /** 批量向量化时单次请求的最大文本条数 */
+    private int embeddingBatchSize = 32;
 }

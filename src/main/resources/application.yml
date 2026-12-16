@@ -27,6 +27,7 @@ siliconflow:
   reranker-model: BAAI/bge-reranker-v2-m3
   stream-max-tokens: 2048
   thinking-max-tokens: 8192
+  embedding-batch-size: 32
 
 # Milvus Configuration
 milvus:

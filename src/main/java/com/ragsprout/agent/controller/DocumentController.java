@@ -1,0 +1,418 @@
+package com.ragsprout.agent.controller;
+
+import com.ragsprout.agent.client.MilvusClientWrapper;
+import com.ragsprout.agent.config.RagConfig;
+import com.ragsprout.agent.model.Chunk;
+import com.ragsprout.agent.model.ParseResult;
+import com.ragsprout.agent.repository.DocumentRepository;
+import com.ragsprout.agent.service.document.ChunkService;
+import com.ragsprout.agent.service.document.DocumentService;
+import com.ragsprout.agent.service.document.FileStorageService;
+import com.ragsprout.agent.service.embedding.EmbeddingService;
+import com.ragsprout.agent.service.knowledge.KnowledgeSearchService;
+import com.ragsprout.agent.service.knowledge.KnowledgeService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+
+@Slf4j
+@RestController
+@RequestMapping("/api/documents")
+@RequiredArgsConstructor
+@Tag(name = "Documents", description = "Knowledge base document management")
+public class DocumentController {
+
+    private final DocumentService documentService;
+    private final ChunkService chunkService;
+    private final EmbeddingService embeddingService;
+    private final MilvusClientWrapper milvusClient;
+    private final DocumentRepository documentRepository;
+    private final RagConfig ragConfig;
+    private final FileStorageService fileStorageService;
+    private final KnowledgeService knowledgeService;
+    private final KnowledgeSearchService knowledgeSearchService;
+
+    @GetMapping
+    @Operation(summary = "List all documents")
+    public ResponseEntity<Map<String, Object>> listDocuments() {
+        List<Map<String, Object>> rows = documentRepository.findAll();
+
+        List<Map<String, Object>> documents = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            documents.add(knowledgeService.toDocInfo(row));
+        }
+
+        return ResponseEntity.ok(Map.of("documents", documents));
+    }
+
+    @PostMapping("/upload")
+    @Operation(summary = "Upload a document to the knowledge base")
+    public ResponseEntity<Map<String, Object>> uploadDocument(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "source", required = false) String source,
+            @RequestParam(value = "folderId", required = false) String folderId) {
+
+        String targetFolderId = folderId == null || folderId.isBlank() ? null : folderId;
+        if (targetFolderId != null) {
+            knowledgeService.requireFolder(targetFolderId);
+        }
+
+        String docId = UUID.randomUUID().toString();
+        String fileName = file.getOriginalFilename();
+        if (fileName == null || fileName.isBlank()) {
+            fileName = "file";
+        }
+        if (source == null || source.isEmpty()) {
+            source = "用户上传";
+        }
+
+        log.info("Uploading document: {} (docId={}, folderId={})", fileName, docId, targetFolderId);
+
+        // Step 0: Compute file hash and check for duplicates
+        String fileHash;
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] hashBytes = md.digest(file.getBytes());
+            StringBuilder sb = new StringBuilder();
+            for (byte b : hashBytes) {
+                sb.append(String.format("%02x", b));
+            }
+            fileHash = sb.toString();
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of(
+                    "error", "HASH_ERROR",
+                    "message", "Failed to compute file hash"
+            ));
+        }
+
+        Map<String, Object> existing = documentRepository.findByHash(fileHash);
+        if (existing != null) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "error", "DUPLICATE_FILE",
+                    "message", "文件已存在: " + existing.get("name")
+            ));
+        }
+
+        // Step 1-4: Prepare parse, chunk and embeddings first (no side effects yet).
+        // 解析失败或没有可用文本不阻塞上传：原文件照常保存，只是不参与检索。
+        boolean indexed = false;
+        int chunkCount = 0;
+        String warning = null;
+        List<Map<String, Object>> rows = new ArrayList<>();
+        ParseResult parseResult = documentService.parseFile(file);
+        if (!parseResult.isSuccess()) {
+            warning = "已保存原文件，但未能解析文档内容，暂不参与知识库检索";
+            log.info("Document {} not indexed: {}", fileName, parseResult.getErrorMessage());
+        } else {
+            List<Chunk> chunks = chunkService.chunkText(
+                    parseResult.getContent(),
+                    ragConfig.getChunkSize(),
+                    ragConfig.getChunkOverlap(),
+                    source,
+                    parseResult.getMimeType()
+            );
+            if (chunks.isEmpty()) {
+                warning = "已保存原文件，但未提取到有效文本，暂不参与知识库检索";
+            } else {
+                List<String> texts = chunks.stream().map(Chunk::getContent).toList();
+                List<double[]> embeddings = embeddingService.embedBatch(texts);
+
+                String sourceUrl = "/knowledge/" + docId + "/chunks";
+                for (int i = 0; i < chunks.size(); i++) {
+                    Chunk chunk = chunks.get(i);
+                    Map<String, Object> row = new HashMap<>();
+                    row.put("chunk_text", chunk.getContent());
+                    row.put("text_dense", embeddings.get(i));
+                    row.put("doc_id", docId);
+                    row.put("source", fileName);
+                    row.put("source_url", sourceUrl);
+                    rows.add(row);
+                }
+                chunkCount = chunks.size();
+                indexed = true;
+            }
+        }
+
+        // Step 5-6: Persist file -> Milvus chunks -> SQLite metadata, rolling back
+        // earlier writes if a later step fails so the three stores stay consistent.
+        String filePath = null;
+        boolean milvusInserted = false;
+        try {
+            filePath = fileStorageService.store(docId, fileName, file.getBytes());
+            if (indexed) {
+                milvusClient.insert(rows);
+                milvusInserted = true;
+            }
+            int sortOrder = knowledgeService.nextTopSortOrder(targetFolderId);
+            documentRepository.save(docId, fileName, source, chunkCount, fileHash, filePath, targetFolderId, sortOrder);
+
+            log.info("Document uploaded: {} ({} chunks, indexed={})", fileName, chunkCount, indexed);
+
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("id", docId);
+            result.put("name", fileName);
+            result.put("source", source);
+            result.put("uploadTime", java.time.LocalDateTime.now().toString());
+            result.put("chunkCount", chunkCount);
+            result.put("folderId", targetFolderId);
+            result.put("sortOrder", sortOrder);
+            result.put("indexed", indexed);
+            if (warning != null) {
+                result.put("warning", warning);
+            }
+
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            log.error("Failed to save uploaded document: {}", fileName, e);
+            if (milvusInserted) {
+                try {
+                    milvusClient.deleteByDocId(docId);
+                } catch (Exception cleanupError) {
+                    log.warn("Failed to roll back Milvus chunks for {}: {}", docId, cleanupError.getMessage());
+                }
+            }
+            if (filePath != null) {
+                try {
+                    fileStorageService.delete(filePath);
+                } catch (Exception cleanupError) {
+                    log.warn("Failed to roll back stored file for {}: {}", docId, cleanupError.getMessage());
+                }
+            }
+            return ResponseEntity.internalServerError().body(Map.of(
+                    "error", "UPLOAD_FAILED",
+                    "message", "Failed to save document: " + e.getMessage()
+            ));
+        }
+    }
+
+    @PatchMapping("/{docId}")
+    @Operation(summary = "Rename a document")
+    public ResponseEntity<Map<String, Object>> renameDocument(
+            @PathVariable String docId,
+            @RequestBody Map<String, Object> body) {
+        Object name = body.get("name");
+        return ResponseEntity.ok(knowledgeService.renameDocument(docId, name == null ? null : name.toString()));
+    }
+
+    @PutMapping("/{docId}/location")
+    @Operation(summary = "Move or reorder a document within a folder")
+    public ResponseEntity<Map<String, Object>> moveDocument(
+            @PathVariable String docId,
+            @RequestBody Map<String, Object> body) {
+        Object folder = body.get("folderId");
+        String folderId = folder == null ? null : folder.toString();
+        int position = body.get("position") instanceof Number n ? n.intValue() : 0;
+        return ResponseEntity.ok(knowledgeService.moveDocument(docId, folderId, position));
+    }
+
+    @PostMapping("/{docId}/copy")
+    @Operation(summary = "Copy a document (file only, no re-indexing)")
+    public ResponseEntity<Map<String, Object>> copyDocument(
+            @PathVariable String docId,
+            @RequestBody(required = false) Map<String, Object> body) {
+        Map<String, Object> request = body == null ? Map.of() : body;
+        Object folder = request.get("folderId");
+        String folderId = folder == null ? null : folder.toString();
+        Integer position = request.get("position") instanceof Number n ? n.intValue() : null;
+        return ResponseEntity.ok(knowledgeService.copyDocument(docId, folderId, position));
+    }
+
+    @GetMapping("/search")
+    @Operation(summary = "Search documents by title and content")
+    public ResponseEntity<Map<String, Object>> searchDocuments(
+            @RequestParam("q") String query,
+            @RequestParam(value = "limit", defaultValue = "20") int limit) {
+        return ResponseEntity.ok(knowledgeSearchService.search(query, limit));
+    }
+
+    @GetMapping("/{docId}/download")
+    @Operation(summary = "Download original document file")
+    public ResponseEntity<Resource> downloadDocument(@PathVariable String docId) {
+        String filePath = documentRepository.findFilePath(docId);
+        if (filePath == null || filePath.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        Resource resource = fileStorageService.load(filePath);
+        String fileName = displayName(docId, filePath);
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(fileName, StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .body(resource);
+    }
+
+    @GetMapping("/{docId}/preview")
+    @Operation(summary = "Preview document file (inline)")
+    public ResponseEntity<Resource> previewDocument(@PathVariable String docId) {
+        String filePath = documentRepository.findFilePath(docId);
+        if (filePath == null || filePath.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        Resource resource = fileStorageService.load(filePath);
+        String fileName = displayName(docId, filePath);
+
+        return ResponseEntity.ok()
+                .contentType(previewMediaType(fileName))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.inline()
+                                .filename(fileName, StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(resource);
+    }
+
+    /** 展示 / 下载时优先使用文档记录中的名称（支持重命名），缺失时退回磁盘文件名。 */
+    private String displayName(String docId, String filePath) {
+        String name = documentRepository.findNameByDocId(docId);
+        if (name != null && !name.isBlank()) {
+            return name;
+        }
+        return filePath.substring(filePath.lastIndexOf('/') + 1);
+    }
+
+    /** 浏览器内联预览：PDF 交给内置阅读器，文本类按纯文本展示，其他格式退回下载。 */
+    private MediaType previewMediaType(String fileName) {
+        String ext = "";
+        int dot = fileName.lastIndexOf('.');
+        if (dot >= 0 && dot < fileName.length() - 1) {
+            ext = fileName.substring(dot + 1).toLowerCase();
+        }
+        return switch (ext) {
+            case "pdf" -> MediaType.APPLICATION_PDF;
+            case "md", "markdown", "txt", "log", "csv", "json", "xml", "html", "htm" ->
+                    new MediaType("text", "plain", StandardCharsets.UTF_8);
+            default -> MediaType.APPLICATION_OCTET_STREAM;
+        };
+    }
+
+    @GetMapping("/{docId}/chunks")
+    @Operation(summary = "Get all chunks for a document")
+    public ResponseEntity<Map<String, Object>> getChunks(@PathVariable String docId) {
+        // 按主键升序排列：分块按顺序批量插入，主键单调递增，可还原切片原始顺序
+        var results = new ArrayList<>(milvusClient.queryByDocId(docId));
+        results.sort(Comparator.comparingLong(r -> Long.parseLong(String.valueOf(r.getEntity().get("id")))));
+
+        List<Map<String, Object>> chunks = new ArrayList<>();
+        for (int i = 0; i < results.size(); i++) {
+            var result = results.get(i);
+            Map<String, Object> chunk = new LinkedHashMap<>();
+            var entity = result.getEntity();
+            chunk.put("milvusId", String.valueOf(entity.get("id")));
+            chunk.put("chunkText", entity.get("chunk_text"));
+            chunk.put("chunkIndex", i);
+            chunk.put("source", entity.get("source"));
+            chunks.add(chunk);
+        }
+
+        return ResponseEntity.ok(Map.of("chunks", chunks));
+    }
+
+    @DeleteMapping("/chunks/{milvusId}")
+    @Operation(summary = "Delete a single chunk")
+    public ResponseEntity<Map<String, String>> deleteChunk(
+            @PathVariable String milvusId,
+            @RequestParam String docId) {
+        long id = Long.parseLong(milvusId);
+        // 确认切片存在，避免重复删除导致 chunk_count 漂移
+        milvusClient.queryByPrimaryKey(id);
+        milvusClient.deleteByPrimaryKey(id);
+        documentRepository.decrementChunkCount(docId);
+        return ResponseEntity.ok(Map.of("status", "ok"));
+    }
+
+    @PutMapping("/chunks/{milvusId}")
+    @Operation(summary = "Update a chunk's text and re-embed")
+    public ResponseEntity<Map<String, String>> updateChunk(
+            @PathVariable String milvusId,
+            @RequestBody Map<String, String> body) {
+        String newText = body.get("text");
+        if (newText == null || newText.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "text is required"));
+        }
+
+        List<double[]> embeddings = embeddingService.embedBatch(List.of(newText));
+        float[] vector = toFloatArray(embeddings.get(0));
+        long newId = milvusClient.updateByPrimaryKey(Long.parseLong(milvusId), newText, vector);
+
+        Map<String, String> result = new LinkedHashMap<>();
+        result.put("status", "ok");
+        result.put("milvusId", String.valueOf(newId));
+        return ResponseEntity.ok(result);
+    }
+
+    @PostMapping("/{docId}/chunks")
+    @Operation(summary = "Add a new chunk to a document")
+    public ResponseEntity<Map<String, Object>> addChunk(
+            @PathVariable String docId,
+            @RequestBody Map<String, String> body) {
+        String text = body.get("text");
+        if (text == null || text.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "text is required"));
+        }
+
+        Map<String, Object> document = knowledgeService.requireDocument(docId);
+        String source = document.get("name") != null ? String.valueOf(document.get("name")) : docId;
+
+        List<double[]> embeddings = embeddingService.embedBatch(List.of(text));
+        float[] vector = toFloatArray(embeddings.get(0));
+
+        Map<String, Object> row = new HashMap<>();
+        row.put("chunk_text", text);
+        row.put("text_dense", vector);
+        row.put("doc_id", docId);
+        row.put("source", source);
+        row.put("source_url", "/knowledge/" + docId + "/chunks");
+        milvusClient.insert(List.of(row));
+
+        documentRepository.incrementChunkCount(docId);
+
+        return ResponseEntity.ok(Map.of("status", "ok"));
+    }
+
+    @DeleteMapping("/{docId}")
+    @Operation(summary = "Delete a document and its chunks")
+    public ResponseEntity<Map<String, String>> deleteDocument(@PathVariable String docId) {
+        log.info("Deleting document: {}", docId);
+
+        // Delete from Milvus
+        milvusClient.deleteByDocId(docId);
+
+        // Delete stored files
+        String filePath = documentRepository.findFilePath(docId);
+        if (filePath != null && !filePath.isEmpty()) {
+            fileStorageService.delete(filePath);
+        }
+
+        // Delete from SQLite
+        documentRepository.delete(docId);
+
+        log.info("Document deleted: {}", docId);
+        return ResponseEntity.ok(Map.of("status", "ok"));
+    }
+
+    private float[] toFloatArray(double[] doubles) {
+        float[] floats = new float[doubles.length];
+        for (int i = 0; i < doubles.length; i++) {
+            floats[i] = (float) doubles[i];
+        }
+        return floats;
+    }
+}
