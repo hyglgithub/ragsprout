@@ -86,7 +86,7 @@ services:
       - standalone
 
   app:
-    container_name: wok-rag-agent
+    container_name: ragsprout
     build:
       context: .
       dockerfile: Dockerfile
@@ -96,7 +96,7 @@ services:
       - SILICONFLOW_API_KEY=${SILICONFLOW_API_KEY}
       - MILVUS_URI=http://milvus-standalone:19530
       - SPRING_PROFILES_ACTIVE=prod
-      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:8080}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-http://localhost:8090,http://localhost:8080}
     depends_on:
       standalone:
         condition: service_healthy

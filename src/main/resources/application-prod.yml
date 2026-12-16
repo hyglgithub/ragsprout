@@ -5,11 +5,12 @@ milvus:
 management:
   endpoint:
     health:
-      show-details: when_authorized
+      # 设置里的服务状态页需要读取各依赖组件的状态；该端点已免鉴权
+      show-details: always
 
 security:
   api-key:
     enabled: true
 
 cors:
-  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:8090}

@@ -10,10 +10,10 @@
         <relativePath/>
     </parent>
 
-    <groupId>com.wokrag</groupId>
-    <artifactId>wok-rag-agent</artifactId>
+    <groupId>com.ragsprout</groupId>
+    <artifactId>ragsprout</artifactId>
     <version>1.0.0-SNAPSHOT</version>
-    <name>wok-rag-agent</name>
+    <name>RagSprout</name>
     <description>Agentic RAG Intelligent Q&amp;A Platform</description>
 
     <properties>
@@ -138,9 +138,19 @@
                 </configuration>
             </plugin>
             <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- 测试 JVM 同样需要 UTF-8，否则 Milvus BM25 的中文查询会被拒绝 -->
+                    <argLine>-Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8</argLine>
+                </configuration>
+            </plugin>
+            <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <configuration>
+                    <!-- Java 17 在 Windows 上默认字符集可能是 GBK，Milvus BM25 需要 UTF-8 字节 -->
+                    <jvmArguments>-Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8</jvmArguments>
                     <excludes>
                         <exclude>
                             <groupId>org.projectlombok</groupId>

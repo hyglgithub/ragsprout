@@ -3,8 +3,8 @@
 ## Docker 一键部署
 
 ```bash
-git clone https://github.com/hyglgithub/wok-rag-agent.git
-cd wok-rag-agent
+git clone https://github.com/hyglgithub/ragsprout.git
+cd ragsprout
 export SILICONFLOW_API_KEY=your-siliconflow-api-key
 docker-compose up -d
 ```

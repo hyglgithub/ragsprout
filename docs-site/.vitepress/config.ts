@@ -2,21 +2,21 @@ import { defineConfig } from 'vitepress'
 
 export default defineConfig({
   lang: 'zh-CN',
-  title: 'Wok RAG Agent',
+  title: 'RagSprout',
   description: '基于 Java 的 Agentic RAG 智能问答平台',
-  base: '/wok-rag-agent/',
+  base: '/ragsprout/',
   ignoreDeadLinks: [
     /localhost/,
   ],
   head: [
-    ['link', { rel: 'icon', href: '/wok-rag-agent/logo.png' }]
+    ['link', { rel: 'icon', href: '/ragsprout/logo.png' }]
   ],
   themeConfig: {
     logo: '/logo.png',
     nav: [
       { text: '指南', link: '/guide/quick-start' },
       { text: 'API', link: '/api/endpoints' },
-      { text: 'GitHub', link: 'https://github.com/hyglgithub/wok-rag-agent' }
+      { text: 'GitHub', link: 'https://github.com/hyglgithub/ragsprout' }
     ],
     sidebar: {
       '/guide/': [
@@ -56,7 +56,7 @@ export default defineConfig({
       }
     },
     editLink: {
-      pattern: 'https://github.com/hyglgithub/wok-rag-agent/edit/main/docs-site/:path',
+      pattern: 'https://github.com/hyglgithub/ragsprout/edit/main/docs-site/:path',
       text: '在 GitHub 上编辑此页面'
     },
     lastUpdated: {

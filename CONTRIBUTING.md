@@ -1,6 +1,6 @@
 # 贡献指南
 
-感谢你对 Wok RAG Agent 的关注！
+感谢你对 RagSprout 的关注！
 
 ## 如何贡献
 

@@ -1,18 +1,18 @@
 ---
 layout: home
 hero:
-  name: Wok RAG Agent
-  tagline: 基于 Java 的Agentic RAG 智能问答平台，支持混合检索、多轮对话、工具调用
+  name: RagSprout（知芽）
+  tagline: 基于 Java 的 Agentic RAG 智能问答平台，支持混合检索、多轮对话、工具调用
   image:
     src: /logo.png
-    alt: Wok RAG Agent
+    alt: RagSprout（知芽）
   actions:
     - theme: brand
       text: 快速开始
       link: /guide/quick-start
     - theme: alt
       text: GitHub
-      link: https://github.com/hyglgithub/wok-rag-agent
+      link: https://github.com/hyglgithub/ragsprout
 
 features:
   - icon: 🔍

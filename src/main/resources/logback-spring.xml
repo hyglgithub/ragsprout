@@ -10,9 +10,9 @@
 
     <!-- JSON appender for production -->
     <appender name="JSON_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <file>logs/wok-rag-agent.json</file>
+        <file>logs/ragsprout.json</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
-            <fileNamePattern>logs/wok-rag-agent.%d{yyyy-MM-dd}.%i.json</fileNamePattern>
+            <fileNamePattern>logs/ragsprout.%d{yyyy-MM-dd}.%i.json</fileNamePattern>
             <maxFileSize>100MB</maxFileSize>
             <maxHistory>30</maxHistory>
             <totalSizeCap>3GB</totalSizeCap>
@@ -33,9 +33,9 @@
 
     <!-- Plain file appender for human-readable logs -->
     <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <file>logs/wok-rag-agent.log</file>
+        <file>logs/ragsprout.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
-            <fileNamePattern>logs/wok-rag-agent.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
+            <fileNamePattern>logs/ragsprout.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
             <maxFileSize>50MB</maxFileSize>
             <maxHistory>14</maxHistory>
             <totalSizeCap>1GB</totalSizeCap>
@@ -50,7 +50,7 @@
         <root level="INFO">
             <appender-ref ref="CONSOLE" />
         </root>
-        <logger name="com.wokrag" level="DEBUG" />
+        <logger name="com.ragsprout" level="DEBUG" />
         <logger name="io.milvus" level="DEBUG" />
     </springProfile>
 
@@ -60,7 +60,7 @@
             <appender-ref ref="JSON_FILE" />
             <appender-ref ref="FILE" />
         </root>
-        <logger name="com.wokrag" level="INFO" />
+        <logger name="com.ragsprout" level="INFO" />
         <logger name="io.milvus" level="WARN" />
     </springProfile>
 
@@ -69,7 +69,7 @@
         <root level="INFO">
             <appender-ref ref="CONSOLE" />
         </root>
-        <logger name="com.wokrag" level="INFO" />
+        <logger name="com.ragsprout" level="INFO" />
     </springProfile>
 
 </configuration>

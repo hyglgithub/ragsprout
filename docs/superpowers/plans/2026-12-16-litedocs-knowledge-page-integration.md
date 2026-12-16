@@ -23,12 +23,12 @@
 - Modify: `src/main/resources/application.yml`（multipart 上限 100MB）
 
 **Steps:**
-- [ ] `schema.sql` 增加 `knowledge_folders` 表与 `documents.folder_id`、`documents.sort_order` 列
-- [ ] `SQLiteConfig` 启动时用 `PRAGMA table_info(documents)` 检查并 `ALTER TABLE` 补列
-- [ ] `FolderRepository`：insert / findAll / findById / exists / updateName / updateSortOrder / delete / minSortOrder
-- [ ] `DocumentRepository`：`save` 增加 folderId、sortOrder；新增 `listByFolderOrdered`、`minSortOrder`、`updateName`、`updateFolderAndSortOrder`、`searchByName`、`findNameByDocId` 安全读取
-- [ ] `FileStorageService.store` 存储文件名改为 `{docId}-{sanitized name}`，防止同名覆盖；新增 `readBytes(filePath)`
-- [ ] `mvn -q -DskipTests compile` 通过
+- [x] `schema.sql` 增加 `knowledge_folders` 表与 `documents.folder_id`、`documents.sort_order` 列
+- [x] `SQLiteConfig` 启动时用 `PRAGMA table_info(documents)` 检查并 `ALTER TABLE` 补列
+- [x] `FolderRepository`：insert / findAll / findById / exists / updateName / updateSortOrder / delete / minSortOrder
+- [x] `DocumentRepository`：`save` 增加 folderId、sortOrder；新增 `listByFolderOrdered`、`minSortOrder`、`updateName`、`updateFolderAndSortOrder`、`searchByName`、`findNameByDocId` 安全读取
+- [x] `FileStorageService.store` 存储文件名改为 `{docId}-{sanitized name}`，防止同名覆盖；新增 `readBytes(filePath)`
+- [x] `mvn -q -DskipTests compile` 通过
 
 ## Task 2: 后端 KnowledgeService 与接口
 
@@ -39,12 +39,12 @@
 - Modify: `src/main/java/com/ragsprout/agent/controller/DocumentController.java`
 
 **Steps:**
-- [ ] `KnowledgeService`：`tree()`、`createFolder`、`updateFolder`（改名/position 重排，步长 1000）、`deleteFolder`（级联删除文档）、`renameDocument`、`moveDocument`、`copyDocument`（复制文件、`chunk_count=0`、`file_hash=''`、命名 ` (副本)`）
-- [ ] `KnowledgeSearchService.search(q, limit)`：标题 SQL LIKE 命中在前 + Milvus `bm25Search(q, 20)` 按 doc_id 聚合正文命中，摘要截取约 80 字，Milvus 异常降级，`total` 为截断前总数
-- [ ] `FolderController`：`/api/folders` GET/POST/PATCH/DELETE
-- [ ] `DocumentController`：`GET /api/knowledge/tree`、`GET /api/documents/search`、`PATCH /api/documents/{docId}`、`PUT /api/documents/{docId}/location`、`POST /api/documents/{docId}/copy`；上传支持 `folderId` 且解析失败/空内容不阻塞（`indexed=false`，仍落盘并写记录）；下载/预览文件名取 `documents.name`
-- [ ] 新增单测：`KnowledgeServiceTest`（排序重编号、复制命名、树组装）与 `KnowledgeSearchServiceTest`（标题优先合并、摘要、降级）
-- [ ] `mvn test` 通过（集成测试需环境变量，跳过方式与现有用例一致）
+- [x] `KnowledgeService`：`tree()`、`createFolder`、`updateFolder`（改名/position 重排，步长 1000）、`deleteFolder`（级联删除文档）、`renameDocument`、`moveDocument`、`copyDocument`（复制文件、`chunk_count=0`、`file_hash=''`、命名 ` (副本)`）
+- [x] `KnowledgeSearchService.search(q, limit)`：标题 SQL LIKE 命中在前 + Milvus `bm25Search(q, 20)` 按 doc_id 聚合正文命中，摘要截取约 80 字，Milvus 异常降级，`total` 为截断前总数
+- [x] `FolderController`：`/api/folders` GET/POST/PATCH/DELETE
+- [x] `DocumentController`：`GET /api/knowledge/tree`、`GET /api/documents/search`、`PATCH /api/documents/{docId}`、`PUT /api/documents/{docId}/location`、`POST /api/documents/{docId}/copy`；上传支持 `folderId` 且解析失败/空内容不阻塞（`indexed=false`，仍落盘并写记录）；下载/预览文件名取 `documents.name`
+- [x] 新增单测：`KnowledgeServiceTest`（排序重编号、复制命名、树组装）与 `KnowledgeSearchServiceTest`（标题优先合并、摘要、降级）
+- [x] `mvn test` 通过（集成测试需环境变量，跳过方式与现有用例一致）
 
 ## Task 3: 前端依赖与查看器构建适配
 
@@ -56,10 +56,10 @@
 - Copy: `E:/Workspace/litedocs-demo/public/vendor` → `frontend/public/vendor`、`flyfish-viewer-assets.json` → `frontend/public/`
 
 **Steps:**
-- [ ] `pnpm install`（新增依赖）
-- [ ] 复制 vendor 资源与 stubs，配置 rspack alias
-- [ ] `registry.ts` 导入 6 个 renderer（`wordRenderer` / `pdfRenderer` / `spreadsheetRenderer` / `pptxRenderer` / `textRenderer` / `imageRenderer`）与 2 个 capability，调用 `registerFileViewerAutoRendererPreset([...], { id: 'ragsprout' })` 与 `setDefaultFileViewerAssetBaseUrl('/vendor')`
-- [ ] `pnpm build` 验证 `@file-viewer` 可被 rspack 打包
+- [x] `pnpm install`（新增依赖）
+- [x] 复制 vendor 资源与 stubs，配置 rspack alias
+- [x] `registry.ts` 导入 6 个 renderer（`wordRenderer` / `pdfRenderer` / `spreadsheetRenderer` / `pptxRenderer` / `textRenderer` / `imageRenderer`）与 2 个 capability，调用 `registerFileViewerAutoRendererPreset([...], { id: 'ragsprout' })` 与 `setDefaultFileViewerAssetBaseUrl('/vendor')`
+- [x] `pnpm build` 验证 `@file-viewer` 可被 rspack 打包
 
 ## Task 4: 前端知识库数据层与工具
 
@@ -71,10 +71,10 @@
 - Modify: `frontend/src/i18n/zh.ts`、`frontend/src/i18n/en.ts`
 
 **Steps:**
-- [ ] `knowledge.ts`：tree、folders CRUD、upload(folderId)、rename、move、copy、search、fetchFileBlob（用 `request()` 带鉴权头）
-- [ ] `formats.ts` / `tree.ts` 移植与纯函数
-- [ ] `useKnowledgeTree`：加载、错误、刷新与写操作封装
-- [ ] i18n 新增知识库页面文案（zh/en 同步）
+- [x] `knowledge.ts`：tree、folders CRUD、upload(folderId)、rename、move、copy、search、fetchFileBlob（用 `request()` 带鉴权头）
+- [x] `formats.ts` / `tree.ts` 移植与纯函数
+- [x] `useKnowledgeTree`：加载、错误、刷新与写操作封装
+- [x] i18n 新增知识库页面文案（zh/en 同步）
 
 ## Task 5: 前端知识库页面组件
 
@@ -88,13 +88,13 @@
 - Modify: `frontend/src/components/base/icons.tsx`（补充所需图标）
 
 **Steps:**
-- [ ] 侧栏：标题、搜索按钮、上传大按钮、新建文件夹、全部折叠/展开、定位当前、树行（折叠、省略号菜单、行内重命名、右键菜单）、键盘导航、HTML5 拖拽（before/after/inside，文件夹仅根级）
-- [ ] `DocumentViewer`：拉取 Blob→File，`mountViewer` 生命周期/竞态、状态占位（loading/error 重试+下载/unsupported/missing）、Shadow DOM 工具条样式覆写、主题跟随
-- [ ] 弹框：上传选文件夹（默认根、可取消）、移动（当前位置禁用）、复制（默认当前文件夹）、删除确认、搜索（Ctrl/Cmd+K，防抖，点击定位）
-- [ ] 删除旧 `KnowledgePage` 的分段管理逻辑（保留 `knowledgeViewState.ts`）
+- [x] 侧栏：标题、搜索按钮、上传大按钮、新建文件夹、全部折叠/展开、定位当前、树行（折叠、省略号菜单、行内重命名、右键菜单）、键盘导航、HTML5 拖拽（before/after/inside，文件夹仅根级）
+- [x] `DocumentViewer`：拉取 Blob→File，`mountViewer` 生命周期/竞态、状态占位（loading/error 重试+下载/unsupported/missing）、Shadow DOM 工具条样式覆写、主题跟随
+- [x] 弹框：上传选文件夹（默认根、可取消）、移动（当前位置禁用）、复制（默认当前文件夹）、删除确认、搜索（Ctrl/Cmd+K，防抖，点击定位）
+- [x] 删除旧 `KnowledgePage` 的分段管理逻辑（保留 `knowledgeViewState.ts`）
 
 ## Task 6: 验证
 
-- [ ] `mvn test`（至少编译 + 单测通过）
-- [ ] `pnpm type`、`pnpm lint`、`pnpm build` 通过
-- [ ] dev profile 启动后端，用 curl 冒烟：folders CRUD / tree / upload(含解析失败格式) / rename / location / copy / search / delete folder
+- [x] `mvn test`（至少编译 + 单测通过）
+- [x] `pnpm type`、`pnpm lint`、`pnpm build` 通过
+- [x] dev profile 启动后端，用 curl 冒烟：folders CRUD / tree / upload(含解析失败格式) / rename / location / copy / search / delete folder

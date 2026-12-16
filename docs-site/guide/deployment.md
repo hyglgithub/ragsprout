@@ -6,8 +6,8 @@
 
 ```bash
 # 1. 克隆项目
-git clone https://github.com/hyglgithub/wok-rag-agent.git
-cd wok-rag-agent
+git clone https://github.com/hyglgithub/ragsprout.git
+cd ragsprout
 
 # 2. 设置环境变量
 export SILICONFLOW_API_KEY=your-siliconflow-api-key
@@ -16,7 +16,7 @@ export SILICONFLOW_API_KEY=your-siliconflow-api-key
 docker-compose up -d
 
 # 4. 获取登录 Token（prod profile 启用认证后需要）
-docker exec wok-rag-agent cat /app/data/auth-token.txt
+docker exec ragsprout cat /app/data/auth-token.txt
 ```
 
 启动完成后访问 http://localhost:8080 即可使用。首次访问时在登录页输入上一步获取的 Token。
@@ -31,7 +31,7 @@ docker exec wok-rag-agent cat /app/data/auth-token.txt
 
 | 服务 | 端口 | 说明 |
 |------|------|------|
-| wok-rag-agent | 8080 | 主应用（前端 + 后端） |
+| ragsprout | 8080 | 主应用（前端 + 后端） |
 | Milvus | 19530 | 向量数据库 |
 | Attu | 8000 | Milvus 管理界面 |
 | RustFS | 9000/9001 | Milvus 底层对象存储（应用不直接使用） |
@@ -163,10 +163,10 @@ sudo certbot --nginx -d your-domain.com
 docker run --rm -v milvus-stack_milvus-data:/data -v $(pwd):/backup alpine tar czf /backup/milvus-data.tar.gz /data
 
 # 备份 SQLite 数据库
-docker cp wok-rag-agent:/app/data/wok-rag.db ./wok-rag.db
+docker cp ragsprout:/app/data/ragsprout.db ./ragsprout.db
 
 # 备份上传的文档
-docker cp wok-rag-agent:/app/data/documents/ ./documents/
+docker cp ragsprout:/app/data/documents/ ./documents/
 ```
 
 ## 更新版本
@@ -235,7 +235,7 @@ docker ps
 docker ps -a
 
 # 查看应用日志（实时跟踪）
-docker logs -f wok-rag-agent
+docker logs -f ragsprout
 ```
 
 ## 常见问题

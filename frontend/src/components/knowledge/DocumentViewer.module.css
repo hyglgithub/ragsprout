@@ -1,0 +1,20 @@
+.root {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background-color: var(--dsw-alias-bg-base);
+}
+
+.viewer {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.viewer[hidden] {
+  display: none;
+}
