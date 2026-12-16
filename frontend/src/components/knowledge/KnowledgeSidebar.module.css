@@ -1,0 +1,257 @@
+.content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  color: var(--dsw-alias-label-primary);
+}
+
+.state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  text-align: center;
+}
+
+.stateError {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.iconBtn svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.iconBtn:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.iconBtn:disabled {
+  color: var(--dsw-alias-label-caption);
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* 与聊天侧边栏的「今天」等分组标题对齐：共享 sidebarShared.module.css 的 .sectionHeader */
+.sectionHead {
+  margin-top: 14px;
+}
+
+.sectionActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.sectionActions .iconBtn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+
+.sectionActions .iconBtn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.tree {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 行高、内边距、圆角、字号、悬停与选中样式来自共享的 sidebarShared.module.css */
+.treeRow {
+  width: 100%;
+  min-width: 0;
+  gap: 6px;
+  line-height: 18px;
+  --sidebar-item-indent: calc(var(--depth, 0) * 22px);
+}
+
+.treeRow:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: -2px;
+}
+
+.treeRowDragging {
+  opacity: 0.5;
+}
+
+.dropBefore::before,
+.dropAfter::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--dsw-alias-brand-primary);
+  pointer-events: none;
+}
+
+.dropBefore::before {
+  top: -2px;
+}
+
+.dropAfter::after {
+  bottom: -2px;
+}
+
+.dropInside {
+  background: var(--dsw-alias-button-ghost-active-fill);
+  box-shadow: inset 0 0 0 1.5px var(--dsw-alias-brand-primary);
+}
+
+.nodeIcon {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+}
+
+.treeRowActive .nodeIcon,
+.treeRowActive .rowChevron,
+.treeRowActive .rowMore {
+  color: inherit;
+}
+
+.nodeIcon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.rowTitle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* 不设置 flex: 1，使折叠箭头紧跟在文件夹名称右侧；名称过长时收缩省略 */
+.nodeLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unindexedBadge {
+  flex: 0 0 auto;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.rowChevron {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.rowChevron svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+/* 显示时机与行尾间距来自共享的 sidebarShared.module.css (.rowAction)，尺寸对齐会话项操作按钮 */
+.rowMore {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.rowMore svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.rowMore:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.treeChildren {
+  display: flex;
+  flex-direction: column;
+}
+
+.treeEmpty {
+  padding: 6px 8px 6px 42px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 与聊天会话菜单共用 base/Menu.module.css 的 .menu / .option / .icon / .danger */
+.menu {
+  z-index: 1100;
+}
+
+.menu button {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+}
+
+/* 移动端抽屉与聊天分组标题保持一致的字号 / 行高 / 位置（见 sidebarShared.module.css） */
+@media not all and (min-width: 768px) {
+  .sectionHead {
+    margin-top: 16px;
+  }
+
+  .sectionActions .iconBtn {
+    width: 22px;
+    height: 22px;
+  }
+
+  .sectionActions .iconBtn svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .treeRow {
+    line-height: 22px;
+  }
+}
