@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
@@ -84,6 +85,59 @@ class StreamControllerTest {
 
         verify(ragPipeline).executeStreaming(eq("q"), eq("s1"), eq(false), eq(false),
                 eq(java.util.List.of("d1", "d2")), any(RagPipeline.StreamCallback.class));
+    }
+
+    @Test
+    void rawUpstreamRateLimitIsMappedToFriendlyMessage() {
+        String mapped = StreamController.toClientErrorMessage(
+                new RuntimeException("HTTP 429: {\"code\":50609,\"message\":\"rate limited\"}"));
+
+        assertEquals("服务繁忙（请求被限流），请稍后重试", mapped);
+    }
+
+    @Test
+    void upstreamServerErrorsAreMappedToFriendlyMessage() {
+        assertEquals("上游模型服务暂时不可用，请稍后重试",
+                StreamController.toClientErrorMessage(new RuntimeException("HTTP 502: bad gateway")));
+        assertEquals("服务鉴权失败，请检查模型 API 配置",
+                StreamController.toClientErrorMessage(new RuntimeException("HTTP 401: unauthorized")));
+        assertEquals("连接中断，请重试",
+                StreamController.toClientErrorMessage(
+                        new RuntimeException("SSE stream ended without [DONE]")));
+    }
+
+    @Test
+    void ragExceptionWithUpstreamCodeMapsToFriendlyMessage() {
+        assertEquals("服务繁忙（请求被限流），请稍后重试",
+                StreamController.toClientErrorMessage(new com.ragsprout.agent.exception.RagException.GenerationException(
+                        "Chat API failed: HTTP 429 - too many requests")));
+    }
+
+    @Test
+    void unknownErrorMessagePassesThrough() {
+        assertEquals("boom", StreamController.toClientErrorMessage(new RuntimeException("boom")));
+        assertEquals("NullPointerException",
+                StreamController.toClientErrorMessage(new NullPointerException()));
+    }
+
+    @Test
+    void errorEventUsesMappedMessageForUpstreamFailure() throws Exception {
+        doAnswer(inv -> {
+            RagPipeline.StreamCallback cb = inv.getArgument(4);
+            cb.onError(new RuntimeException("HTTP 429: {\"message\":\"busy\"}"));
+            return null;
+        }).when(ragPipeline).executeStreaming(anyString(), any(), anyBoolean(), anyBoolean(),
+                any(RagPipeline.StreamCallback.class));
+
+        MvcResult result = mockMvc.perform(post("/api/rag/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"q\"}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        mockMvc.perform(asyncDispatch(result)).andExpect(status().isOk());
+
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertTrue(body.contains("服务繁忙"), "expected friendly error message in: " + body);
     }
 
     @Test

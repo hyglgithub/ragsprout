@@ -92,9 +92,9 @@ public class StreamController {
 
                             @Override
                             public void onError(Exception e) {
+                                log.warn("Stream pipeline error for '{}': {}", request.getQuestion(), e.getMessage());
                                 Map<String, Object> payload = new LinkedHashMap<>();
-                                payload.put("message", e.getMessage() != null
-                                        ? e.getMessage() : e.getClass().getSimpleName());
+                                payload.put("message", toClientErrorMessage(e));
                                 try {
                                     emitter.send(SseEmitter.event()
                                             .name("error")
@@ -138,6 +138,32 @@ public class StreamController {
         emitter.onError(e -> log.warn("SSE error", e));
 
         return emitter;
+    }
+
+    /**
+     * 把流式链路中的上游错误转成面向用户的中文提示，避免把 raw HTTP 响应体直接展示在对话里；
+     * 未知错误保留原始信息，便于排查。
+     */
+    static String toClientErrorMessage(Exception e) {
+        if (e == null) {
+            return "请求处理失败，请稍后重试";
+        }
+        String message = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+        String lower = message.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("http 429") || lower.contains("too many requests") || lower.contains("rate limit")) {
+            return "服务繁忙（请求被限流），请稍后重试";
+        }
+        if (lower.contains("http 401") || lower.contains("http 403") || lower.contains("unauthorized")) {
+            return "服务鉴权失败，请检查模型 API 配置";
+        }
+        if (lower.contains("http 5")) {
+            return "上游模型服务暂时不可用，请稍后重试";
+        }
+        if (lower.contains("without [done]") || lower.contains("timeout") || lower.contains("timed out")
+                || lower.contains("connection reset") || lower.contains("connect timed out")) {
+            return "连接中断，请重试";
+        }
+        return message;
     }
 
     @Data

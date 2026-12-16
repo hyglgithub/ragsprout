@@ -30,8 +30,16 @@ public class GlobalExceptionHandler {
 
     private HttpStatus resolveStatus(RagException e) {
         String code = e.getErrorCode();
-        if (code != null && code.endsWith("NOT_FOUND")) {
+        if (code == null) {
+            return HttpStatus.BAD_REQUEST;
+        }
+        if (code.endsWith("NOT_FOUND")) {
             return HttpStatus.NOT_FOUND;
+        }
+        // 上游模型/向量服务失败属于网关类错误，而不是客户端请求错误
+        if ("EMBEDDING_ERROR".equals(code) || "RETRIEVAL_ERROR".equals(code)
+                || "GENERATION_ERROR".equals(code)) {
+            return HttpStatus.BAD_GATEWAY;
         }
         return HttpStatus.BAD_REQUEST;
     }

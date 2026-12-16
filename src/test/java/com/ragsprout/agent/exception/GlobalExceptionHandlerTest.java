@@ -34,6 +34,28 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void upstreamModelErrorsMapTo502() {
+        assertEquals(HttpStatus.BAD_GATEWAY,
+                handler.handleRagException(new RagException.EmbeddingException("Embedding failed"))
+                        .getStatusCode());
+        assertEquals(HttpStatus.BAD_GATEWAY,
+                handler.handleRagException(new RagException.RetrievalException("Search failed"))
+                        .getStatusCode());
+        assertEquals(HttpStatus.BAD_GATEWAY,
+                handler.handleRagException(new RagException.GenerationException("Generation failed"))
+                        .getStatusCode());
+    }
+
+    @Test
+    void documentParseErrorStays400() {
+        ResponseEntity<GlobalExceptionHandler.ErrorResponse> response =
+                handler.handleRagException(new RagException.DocumentParseException("无法解析"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals("DOCUMENT_PARSE_ERROR", response.getBody().getErrorCode());
+    }
+
+    @Test
     void malformedJsonBodyMapsTo400() {
         ResponseEntity<GlobalExceptionHandler.ErrorResponse> response =
                 handler.handleBadRequest(new HttpMessageNotReadableException("bad json"));
