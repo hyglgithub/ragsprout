@@ -515,12 +515,11 @@ public class RagPipeline {
         if (summary != null && !summary.isEmpty()) {
             sb.append("\n\n【对话背景摘要】\n").append(summary);
         }
-        if (!history.isEmpty()) {
-            sb.append("\n\n【近期对话】\n");
-            for (ChatMessage msg : history) {
-                String roleName = "user".equals(msg.getRole()) ? "用户" : "助手";
-                sb.append(roleName).append("：").append(msg.getContent()).append("\n");
-            }
+        String historyText = com.ragsprout.agent.util.TextUtil.formatHistory(history,
+                com.ragsprout.agent.util.TextUtil.PROMPT_HISTORY_MAX_CHARS,
+                com.ragsprout.agent.util.TextUtil.PROMPT_HISTORY_MESSAGE_MAX_CHARS);
+        if (!historyText.isEmpty()) {
+            sb.append("\n\n【近期对话】\n").append(historyText);
         }
         return sb.toString();
     }

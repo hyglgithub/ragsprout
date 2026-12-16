@@ -307,6 +307,31 @@ class RagPipelineTest {
     }
 
     @Test
+    void testSystemPromptBoundsLongHistory() {
+        when(sessionMemoryService.getMessages("session-1")).thenReturn(List.of(
+                new com.ragsprout.agent.model.ChatMessage("user", "很早的问题"),
+                new com.ragsprout.agent.model.ChatMessage("assistant", "长".repeat(10_000)),
+                new com.ragsprout.agent.model.ChatMessage("user", "最近问题")));
+        when(embeddingService.embed(anyString())).thenReturn(new double[]{0.1});
+        when(hybridSearchService.hybridSearch(any(), anyString())).thenReturn(List.of());
+        when(queryRewriter.rewrite(any(), anyString())).thenReturn("q");
+        when(promptService.getSystemPrompt()).thenReturn("sys");
+        org.mockito.ArgumentCaptor<String> systemPromptCaptor =
+                org.mockito.ArgumentCaptor.forClass(String.class);
+        when(functionCallService.chatWithTools(systemPromptCaptor.capture(), anyString()))
+                .thenReturn("答案");
+
+        ragPipeline.execute("现在的问题", "session-1");
+
+        String systemPrompt = systemPromptCaptor.getValue();
+        assertTrue(systemPrompt.length() < 4000,
+                "system prompt should bound history length: " + systemPrompt.length());
+        assertTrue(systemPrompt.contains("最近问题"));
+        assertFalse(systemPrompt.contains("长".repeat(900)),
+                "long assistant message should be truncated before entering the prompt");
+    }
+
+    @Test
     void testStreamingCompletionReportsTokenUsage() {
         when(promptService.getSystemPrompt()).thenReturn("sys");
         when(sessionMemoryService.getMessages("session-1")).thenReturn(List.of());
