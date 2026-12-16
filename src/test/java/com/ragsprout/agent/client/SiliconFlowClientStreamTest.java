@@ -24,6 +24,8 @@ class SiliconFlowClientStreamTest {
     private HttpServer server;
     private final AtomicReference<String> lastRequestBody = new AtomicReference<>();
     private final AtomicReference<String> streamBody = new AtomicReference<>(DEFAULT_STREAM_BODY);
+    private final java.util.Deque<Integer> statusPlan = new java.util.concurrent.ConcurrentLinkedDeque<>();
+    private final java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
     private SiliconFlowClient client;
 
     @BeforeEach
@@ -31,6 +33,15 @@ class SiliconFlowClientStreamTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/chat/completions", exchange -> {
             lastRequestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            attempts.incrementAndGet();
+            Integer planned = statusPlan.poll();
+            if (planned != null && planned != 200) {
+                byte[] err = ("{\"message\":\"error-" + planned + "\"}").getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(planned, err.length);
+                exchange.getResponseBody().write(err);
+                exchange.close();
+                return;
+            }
             byte[] body = streamBody.get().getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(200, body.length);
@@ -43,7 +54,14 @@ class SiliconFlowClientStreamTest {
         config.setApiKey("test-key");
         config.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
         config.setChatModel("test-model");
+        config.setRetryBaseDelayMs(1);
         client = new SiliconFlowClient(config);
+    }
+
+    private void planStatuses(int... statuses) {
+        for (int status : statuses) {
+            statusPlan.add(status);
+        }
     }
 
     @AfterEach
@@ -126,6 +144,80 @@ class SiliconFlowClientStreamTest {
         assertEquals("final", callback.content.toString());
         assertEquals(12, callback.promptTokens);
         assertEquals(34, callback.completionTokens);
+    }
+
+    @Test
+    void streamChatRetriesRateLimitBeforeAnyOutput() {
+        planStatuses(429, 200);
+        CollectingCallback callback = collect();
+
+        client.streamChat("system", "question", false, callback);
+
+        assertNull(callback.error);
+        assertTrue(callback.completed);
+        assertEquals("hi", callback.content.toString());
+        assertEquals(2, attempts.get());
+    }
+
+    @Test
+    void streamChatRetriesServerErrorBeforeAnyOutput() {
+        planStatuses(503, 200);
+        CollectingCallback callback = collect();
+
+        client.streamChat("system", "question", false, callback);
+
+        assertNull(callback.error);
+        assertTrue(callback.completed);
+        assertEquals(2, attempts.get());
+    }
+
+    @Test
+    void streamChatDoesNotRetryUnauthorized() {
+        planStatuses(401, 200);
+        CollectingCallback callback = collect();
+
+        client.streamChat("system", "question", false, callback);
+
+        assertNotNull(callback.error);
+        assertEquals(1, attempts.get());
+    }
+
+    @Test
+    void streamChatDoesNotRetryAfterTokensEmitted() {
+        // 200 but the stream ends without [DONE] after one token: retrying would duplicate content
+        streamBody.set("data: {\"choices\":[{\"delta\":{\"content\":\"part\"}}]}\n\n");
+        CollectingCallback callback = collect();
+
+        client.streamChat("system", "question", false, callback);
+
+        assertNotNull(callback.error);
+        assertEquals("part", callback.content.toString());
+        assertEquals(1, attempts.get());
+    }
+
+    @Test
+    void streamChatWithMessagesRetriesBeforeOutput() {
+        planStatuses(502, 200);
+        CollectingCallback callback = collect();
+
+        client.streamChatWithMessages("system", java.util.List.of(new JsonObject()), "test-model", callback);
+
+        assertNull(callback.error);
+        assertTrue(callback.completed);
+        assertEquals("hi", callback.content.toString());
+        assertEquals(2, attempts.get());
+    }
+
+    @Test
+    void streamChatGivesUpAfterRetriesExhausted() {
+        planStatuses(500, 500, 500, 500);
+        CollectingCallback callback = collect();
+
+        client.streamChat("system", "question", false, callback);
+
+        assertNotNull(callback.error);
+        assertFalse(callback.completed);
+        assertEquals(4, attempts.get());
     }
 
     private static class CollectingCallback implements SiliconFlowClient.StreamCallback {

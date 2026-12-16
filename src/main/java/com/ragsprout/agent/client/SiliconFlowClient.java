@@ -23,6 +23,7 @@ public class SiliconFlowClient {
 
     private final SiliconFlowConfig config;
     private final OkHttpClient httpClient;
+    private final OkHttpClient streamClient;
     private final Gson gson;
 
     public SiliconFlowClient(SiliconFlowConfig config) {
@@ -31,6 +32,9 @@ public class SiliconFlowClient {
                 .connectTimeout(30, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
+                .build();
+        this.streamClient = httpClient.newBuilder()
+                .readTimeout(60, TimeUnit.SECONDS)
                 .build();
         this.gson = new Gson();
     }
@@ -309,99 +313,7 @@ public class SiliconFlowClient {
         messages.add(userMsg);
         requestBody.add("messages", messages);
 
-        OkHttpClient streamClient = httpClient.newBuilder()
-                .readTimeout(60, TimeUnit.SECONDS)
-                .build();
-
-        Request request = new Request.Builder()
-                .url(config.getBaseUrl() + "/chat/completions")
-                .addHeader("Authorization", "Bearer " + config.getApiKey())
-                .addHeader("Content-Type", "application/json")
-                .addHeader("Accept", "text/event-stream")
-                .post(RequestBody.create(
-                        gson.toJson(requestBody),
-                        MediaType.parse("application/json")))
-                .build();
-
-        StringBuilder fullContent = new StringBuilder();
-        int promptTokens = 0;
-        int completionTokens = 0;
-
-        try (Response response = streamClient.newCall(request).execute()) {
-            if (!response.isSuccessful()) {
-                String errorBody = response.body() != null ? response.body().string() : "no body";
-                callback.onError(new RuntimeException("HTTP " + response.code() + ": " + errorBody), "");
-                return;
-            }
-
-            BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(response.body().byteStream(), StandardCharsets.UTF_8));
-            String line;
-            boolean streamDone = false;
-
-            while ((line = reader.readLine()) != null) {
-                if (line.isEmpty() || line.startsWith(":")) continue;
-                if (!line.startsWith("data:")) continue;
-
-                String data = line.substring(5);
-                if (data.startsWith(" ")) data = data.substring(1);
-                if ("[DONE]".equals(data)) {
-                    streamDone = true;
-                    break;
-                }
-
-                try {
-                    JsonObject chunk = gson.fromJson(data, JsonObject.class);
-                    JsonArray choices = chunk.getAsJsonArray("choices");
-                    if (choices != null && !choices.isEmpty()) {
-                        JsonObject choice = choices.get(0).getAsJsonObject();
-                        JsonObject delta = choice.getAsJsonObject("delta");
-                        // Qwen3 思考模式：reasoning_content 先于 content 到达，不并入最终回答
-                        if (delta != null && delta.has("reasoning_content")) {
-                            var reasoningElement = delta.get("reasoning_content");
-                            if (!reasoningElement.isJsonNull()) {
-                                String thinking = reasoningElement.getAsString();
-                                if (!thinking.isEmpty()) {
-                                    callback.onThinking(thinking);
-                                }
-                            }
-                        }
-                        if (delta != null && delta.has("content")) {
-                            var contentElement = delta.get("content");
-                            if (!contentElement.isJsonNull()) {
-                                String token = contentElement.getAsString();
-                                if (!token.isEmpty()) {
-                                    fullContent.append(token);
-                                    callback.onToken(token);
-                                }
-                            }
-                        }
-                    }
-
-                    // Extract usage if present
-                    if (chunk.has("usage") && !chunk.get("usage").isJsonNull()) {
-                        JsonObject usage = chunk.getAsJsonObject("usage");
-                        if (usage.has("prompt_tokens")) {
-                            promptTokens = usage.get("prompt_tokens").getAsInt();
-                        }
-                        if (usage.has("completion_tokens")) {
-                            completionTokens = usage.get("completion_tokens").getAsInt();
-                        }
-                    }
-                } catch (Exception e) {
-                    log.warn("Failed to parse SSE chunk: {}", data);
-                }
-            }
-
-            if (streamDone) {
-                callback.onComplete(fullContent.toString(), promptTokens, completionTokens);
-            } else {
-                callback.onError(new RuntimeException("SSE stream ended without [DONE]"),
-                        fullContent.toString());
-            }
-        } catch (Exception e) {
-            callback.onError(e, fullContent.toString());
-        }
+        executeStreamRequest("streamChat", requestBody, callback);
     }
 
     public void streamChatWithMessages(String systemPrompt, List<JsonObject> messages,
@@ -425,9 +337,55 @@ public class SiliconFlowClient {
         }
         requestBody.add("messages", messagesArray);
 
-        OkHttpClient streamClient = httpClient.newBuilder()
-                .readTimeout(60, TimeUnit.SECONDS)
-                .build();
+        executeStreamRequest("streamChatWithMessages", requestBody, callback);
+    }
+
+    /** 单次流式请求的结果，用于判断失败后是否可以安全重试 */
+    private static final class StreamAttempt {
+        boolean completed;
+        boolean emitted;
+        boolean retryable;
+        Exception error;
+        String partial = "";
+    }
+
+    /**
+     * 流式请求在尚未向客户端输出任何 token/thinking 之前遇到瞬时错误（429/5xx/网络）
+     * 时自动重试；一旦已有输出就不再重试，避免重复内容。
+     */
+    private void executeStreamRequest(String operationName, JsonObject requestBody,
+                                       StreamCallback callback) {
+        long baseDelay = config.getRetryBaseDelayMs() > 0
+                ? config.getRetryBaseDelayMs() : BASE_DELAY_MS;
+        for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+            StreamAttempt result = streamOnce(requestBody, callback);
+            if (result.completed) {
+                return;
+            }
+            boolean canRetry = !result.emitted && result.retryable && attempt < MAX_RETRIES;
+            if (!canRetry) {
+                callback.onError(result.error, result.partial);
+                return;
+            }
+            long delay = baseDelay * (long) Math.pow(2, attempt);
+            log.warn("{} failed (attempt {}/{}), retrying stream in {}ms: {}",
+                    operationName, attempt + 1, MAX_RETRIES + 1, delay,
+                    result.error != null ? result.error.getMessage() : "unknown");
+            try {
+                Thread.sleep(delay);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                callback.onError(result.error, result.partial);
+                return;
+            }
+        }
+    }
+
+    private StreamAttempt streamOnce(JsonObject requestBody, StreamCallback callback) {
+        StreamAttempt attempt = new StreamAttempt();
+        StringBuilder fullContent = new StringBuilder();
+        int promptTokens = 0;
+        int completionTokens = 0;
 
         Request request = new Request.Builder()
                 .url(config.getBaseUrl() + "/chat/completions")
@@ -439,15 +397,12 @@ public class SiliconFlowClient {
                         MediaType.parse("application/json")))
                 .build();
 
-        StringBuilder fullContent = new StringBuilder();
-        int promptTokens = 0;
-        int completionTokens = 0;
-
         try (Response response = streamClient.newCall(request).execute()) {
             if (!response.isSuccessful()) {
                 String errorBody = response.body() != null ? response.body().string() : "no body";
-                callback.onError(new RuntimeException("HTTP " + response.code() + ": " + errorBody), "");
-                return;
+                attempt.error = new RuntimeException("HTTP " + response.code() + ": " + errorBody);
+                attempt.retryable = isRetryableStatus(response.code());
+                return attempt;
             }
 
             BufferedReader reader = new BufferedReader(
@@ -478,6 +433,7 @@ public class SiliconFlowClient {
                             if (!reasoningElement.isJsonNull()) {
                                 String thinking = reasoningElement.getAsString();
                                 if (!thinking.isEmpty()) {
+                                    attempt.emitted = true;
                                     callback.onThinking(thinking);
                                 }
                             }
@@ -487,6 +443,7 @@ public class SiliconFlowClient {
                             if (!contentElement.isJsonNull()) {
                                 String token = contentElement.getAsString();
                                 if (!token.isEmpty()) {
+                                    attempt.emitted = true;
                                     fullContent.append(token);
                                     callback.onToken(token);
                                 }
@@ -494,6 +451,7 @@ public class SiliconFlowClient {
                         }
                     }
 
+                    // Extract usage if present
                     if (chunk.has("usage") && !chunk.get("usage").isJsonNull()) {
                         JsonObject usage = chunk.getAsJsonObject("usage");
                         if (usage.has("prompt_tokens")) {
@@ -509,14 +467,19 @@ public class SiliconFlowClient {
             }
 
             if (streamDone) {
+                attempt.completed = true;
                 callback.onComplete(fullContent.toString(), promptTokens, completionTokens);
             } else {
-                callback.onError(new RuntimeException("SSE stream ended without [DONE]"),
-                        fullContent.toString());
+                attempt.error = new RuntimeException("SSE stream ended without [DONE]");
+                attempt.retryable = true;
+                attempt.partial = fullContent.toString();
             }
         } catch (Exception e) {
-            callback.onError(e, fullContent.toString());
+            attempt.error = e;
+            attempt.retryable = true;
+            attempt.partial = fullContent.toString();
         }
+        return attempt;
     }
 
     public List<RerankResult> rerank(String query, List<String> documents, int topN) {
