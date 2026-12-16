@@ -204,6 +204,11 @@ public class MilvusClientWrapper {
     }
 
     public List<SearchResp.SearchResult> search(List<Float> queryVector, int topK) {
+        return search(queryVector, topK, null);
+    }
+
+    /** 稠密向量检索；filter 非空时只在这些文档/条件下检索（如附件文档优先） */
+    public List<SearchResp.SearchResult> search(List<Float> queryVector, int topK, String filter) {
         try {
             SearchReq searchReq = SearchReq.builder()
                     .collectionName(config.getCollectionName())
@@ -214,6 +219,9 @@ public class MilvusClientWrapper {
                     .searchParams(Map.of("ef", 128))
                     .consistencyLevel(ConsistencyLevel.STRONG)
                     .build();
+            if (filter != null && !filter.isBlank()) {
+                searchReq.setFilter(filter);
+            }
 
             SearchResp resp = client.search(searchReq);
             return resp.getSearchResults().get(0);
@@ -223,6 +231,10 @@ public class MilvusClientWrapper {
     }
 
     public List<SearchResp.SearchResult> bm25Search(String queryText, int topK) {
+        return bm25Search(queryText, topK, null);
+    }
+
+    public List<SearchResp.SearchResult> bm25Search(String queryText, int topK, String filter) {
         try {
             SearchReq searchReq = SearchReq.builder()
                     .collectionName(config.getCollectionName())
@@ -232,12 +244,19 @@ public class MilvusClientWrapper {
                     .annsField("text_sparse")
                     .consistencyLevel(ConsistencyLevel.STRONG)
                     .build();
+            if (filter != null && !filter.isBlank()) {
+                setFilter(searchReq, filter);
+            }
 
             SearchResp resp = client.search(searchReq);
             return resp.getSearchResults().get(0);
         } catch (Exception e) {
             throw new RagException.RetrievalException("BM25 search failed", e);
         }
+    }
+
+    private static void setFilter(SearchReq searchReq, String filter) {
+        searchReq.setFilter(filter);
     }
 
     public void deleteByDocId(String docId) {

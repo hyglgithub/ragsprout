@@ -67,6 +67,26 @@ class StreamControllerTest {
     }
 
     @Test
+    void docIdsAreForwardedToPipeline() throws Exception {
+        doAnswer(inv -> {
+            RagPipeline.StreamCallback cb = inv.getArgument(5);
+            cb.onComplete(new com.ragsprout.agent.model.RagResponse());
+            return null;
+        }).when(ragPipeline).executeStreaming(anyString(), any(), anyBoolean(), anyBoolean(),
+                anyList(), any(RagPipeline.StreamCallback.class));
+
+        MvcResult result = mockMvc.perform(post("/api/rag/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"q\",\"sessionId\":\"s1\",\"docIds\":[\"d1\",\"d2\"]}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        mockMvc.perform(asyncDispatch(result)).andExpect(status().isOk());
+
+        verify(ragPipeline).executeStreaming(eq("q"), eq("s1"), eq(false), eq(false),
+                eq(java.util.List.of("d1", "d2")), any(RagPipeline.StreamCallback.class));
+    }
+
+    @Test
     void emitterTimeoutUsesConfiguredValue() {
         StreamController.StreamRequest request = new StreamController.StreamRequest();
         request.setQuestion("q");

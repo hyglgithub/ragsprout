@@ -260,8 +260,17 @@ public class RagPipeline {
      */
     public void executeStreaming(String question, String sessionId, boolean thinking,
                                   boolean search, StreamCallback callback) {
-        log.info("Executing streaming RAG pipeline for: {} (thinking={}, search={})",
-                question, thinking, search);
+        executeStreaming(question, sessionId, thinking, search, null, callback);
+    }
+
+    /**
+     * 带附件文档的流式执行：docIds 非空时跳过意图分流，并优先只在附件文档中检索，
+     * 附件没有可用切片时回退到全局知识库检索。
+     */
+    public void executeStreaming(String question, String sessionId, boolean thinking,
+                                  boolean search, List<String> docIds, StreamCallback callback) {
+        log.info("Executing streaming RAG pipeline for: {} (thinking={}, search={}, attachments={})",
+                question, thinking, search, docIds == null ? 0 : docIds.size());
 
         try {
             // Step 1: Load session history
@@ -269,9 +278,12 @@ public class RagPipeline {
                     ? sessionMemoryService.getMessages(sessionId)
                     : List.of();
 
-            // 智能搜索：显式要求检索知识库，跳过意图分流，保证稳定返回文档搜索结果
-            if (search) {
-                handleKnowledgeIntentStreaming(question, sessionId, history, thinking, true, callback);
+            String docFilter = buildDocFilter(docIds);
+
+            // 智能搜索或带附件：显式走知识检索，跳过意图分流
+            if (search || docFilter != null) {
+                handleKnowledgeIntentStreaming(question, sessionId, history, thinking, search,
+                        docFilter, callback);
                 return;
             }
 
@@ -292,7 +304,8 @@ public class RagPipeline {
                     handleToolIntentStreaming(question, sessionId, history, callback);
                     break;
                 default:
-                    handleKnowledgeIntentStreaming(question, sessionId, history, thinking, search, callback);
+                    handleKnowledgeIntentStreaming(question, sessionId, history, thinking, search,
+                            null, callback);
             }
 
         } catch (Exception e) {
@@ -301,17 +314,55 @@ public class RagPipeline {
         }
     }
 
+    /** 只接受安全的文档 ID 字符，避免拼入 Milvus 过滤表达式时出现注入问题 */
+    static String buildDocFilter(List<String> docIds) {
+        if (docIds == null || docIds.isEmpty()) {
+            return null;
+        }
+        List<String> safe = new ArrayList<>();
+        for (String id : docIds) {
+            if (id == null) {
+                continue;
+            }
+            String trimmed = id.trim();
+            if (trimmed.matches("[A-Za-z0-9_-]{1,64}") && !safe.contains(trimmed)) {
+                safe.add(trimmed);
+            }
+        }
+        if (safe.isEmpty()) {
+            return null;
+        }
+        return "doc_id in [" + safe.stream()
+                .map(id -> "\"" + id + "\"")
+                .collect(java.util.stream.Collectors.joining(", ")) + "]";
+    }
+
     private void handleKnowledgeIntentStreaming(String question, String sessionId,
                                                  List<ChatMessage> history,
                                                  boolean thinking,
                                                  boolean search,
+                                                 String docFilter,
                                                  StreamCallback callback) {
         String rewrittenQuery = queryRewriter.rewrite(history, question);
         log.debug("Rewritten query: {}", rewrittenQuery);
 
         double[] queryVector = embeddingService.embed(rewrittenQuery);
-        List<SearchResult> searchResults = hybridSearchService.hybridSearch(
-                queryVector, rewrittenQuery);
+        List<SearchResult> searchResults;
+        if (docFilter != null) {
+            searchResults = hybridSearchService.hybridSearch(queryVector, rewrittenQuery, docFilter);
+            if (searchResults == null) {
+                searchResults = new ArrayList<>();
+            }
+            if (searchResults.isEmpty()) {
+                log.info("Attached document search returned no hits, falling back to global search");
+                searchResults = hybridSearchService.hybridSearch(queryVector, rewrittenQuery);
+            }
+        } else {
+            searchResults = hybridSearchService.hybridSearch(queryVector, rewrittenQuery);
+        }
+        if (searchResults == null) {
+            searchResults = new ArrayList<>();
+        }
 
         // 智能搜索：把命中的分段作为文档来源先下发给界面（同时持久化，刷新后可还原来源卡片）
         List<SearchHit> streamHits = search ? toSearchHits(searchResults) : List.of();

@@ -19,13 +19,24 @@ public class HybridSearchService {
     private final RagConfig ragConfig;
 
     public List<SearchResult> hybridSearch(double[] queryVector, String queryText) {
+        return hybridSearch(queryVector, queryText, null);
+    }
+
+    /**
+     * 混合检索；filterExpr 非空时稠密与稀疏召回都限定在该过滤条件内（例如仅附件文档）。
+     */
+    public List<SearchResult> hybridSearch(double[] queryVector, String queryText, String filterExpr) {
+        boolean filtered = filterExpr != null && !filterExpr.isBlank();
+
         // Dense recall (vector search)
-        List<SearchResult> denseResults = milvusService.search(
-                queryVector, ragConfig.getDenseRecallTopK());
+        List<SearchResult> denseResults = filtered
+                ? milvusService.search(queryVector, ragConfig.getDenseRecallTopK(), filterExpr)
+                : milvusService.search(queryVector, ragConfig.getDenseRecallTopK());
 
         // Sparse recall (BM25 full-text search)
-        List<SearchResult> sparseResults = milvusService.bm25Search(
-                queryText, ragConfig.getSparseRecallTopK());
+        List<SearchResult> sparseResults = filtered
+                ? milvusService.bm25Search(queryText, ragConfig.getSparseRecallTopK(), filterExpr)
+                : milvusService.bm25Search(queryText, ragConfig.getSparseRecallTopK());
 
         // RRF fusion: keep a larger candidate pool for the reranker, only truncate to topK after rerank
         List<SearchResult> fusedResults = rrfFusion(

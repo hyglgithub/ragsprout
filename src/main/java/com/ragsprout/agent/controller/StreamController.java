@@ -40,12 +40,7 @@ public class StreamController {
 
         executor.execute(() -> {
             try {
-                ragPipeline.executeStreaming(
-                        request.getQuestion(),
-                        request.getSessionId(),
-                        Boolean.TRUE.equals(request.getThinking()),
-                        Boolean.TRUE.equals(request.getSearch()),
-                        new RagPipeline.StreamCallback() {
+                RagPipeline.StreamCallback pipelineCallback = new RagPipeline.StreamCallback() {
                             @Override
                             public void onToken(String token) {
                                 try {
@@ -113,7 +108,24 @@ public class StreamController {
                                     log.debug("SSE complete after error failed: {}", ex.getMessage());
                                 }
                             }
-                        });
+                        };
+                List<String> docIds = request.getDocIds();
+                if (docIds == null || docIds.isEmpty()) {
+                    ragPipeline.executeStreaming(
+                            request.getQuestion(),
+                            request.getSessionId(),
+                            Boolean.TRUE.equals(request.getThinking()),
+                            Boolean.TRUE.equals(request.getSearch()),
+                            pipelineCallback);
+                } else {
+                    ragPipeline.executeStreaming(
+                            request.getQuestion(),
+                            request.getSessionId(),
+                            Boolean.TRUE.equals(request.getThinking()),
+                            Boolean.TRUE.equals(request.getSearch()),
+                            docIds,
+                            pipelineCallback);
+                }
             } catch (Exception e) {
                 emitter.completeWithError(e);
             }
@@ -138,5 +150,7 @@ public class StreamController {
         private Boolean thinking;
         @Parameter(description = "Enable document search; hits are streamed as search events")
         private Boolean search;
+        @Parameter(description = "Attached document ids; retrieval is scoped to these documents first")
+        private List<String> docIds;
     }
 }

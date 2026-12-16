@@ -307,6 +307,130 @@ class RagPipelineTest {
     }
 
     @Test
+    void testStreamingWithAttachedDocsFiltersRetrievalAndSkipsIntent() {
+        when(promptService.getSystemPrompt()).thenReturn("sys");
+        when(sessionMemoryService.getMessages("session-1")).thenReturn(List.of());
+        when(queryRewriter.rewrite(any(), anyString())).thenReturn("q");
+        when(embeddingService.embed(anyString())).thenReturn(new double[]{0.1});
+        when(hybridSearchService.hybridSearch(any(), anyString(), anyString())).thenReturn(List.of());
+        when(hybridSearchService.hybridSearch(any(), anyString())).thenReturn(List.of());
+        doAnswer(inv -> {
+            SiliconFlowClient.StreamCallback cb = inv.getArgument(3);
+            cb.onComplete("附件答案", 1, 2);
+            return null;
+        }).when(siliconFlowClient).streamChat(anyString(), anyString(), anyBoolean(),
+                any(SiliconFlowClient.StreamCallback.class));
+
+        ragPipeline.executeStreaming("总结附件", "session-1", false, false,
+                List.of("11111111-2222-3333-4444-555555555555", "doc-2"),
+                new RagPipeline.StreamCallback() {
+                    @Override
+                    public void onToken(String token) {
+                    }
+
+                    @Override
+                    public void onComplete(RagResponse response) {
+                    }
+
+                    @Override
+                    public void onError(Exception e) {
+                        fail("unexpected error: " + e.getMessage());
+                    }
+                });
+
+        verify(intentClassifier, never()).classify(any(), anyString());
+        verify(hybridSearchService).hybridSearch(any(),
+                eq("q"),
+                eq("doc_id in [\"11111111-2222-3333-4444-555555555555\", \"doc-2\"]"));
+    }
+
+    @Test
+    void testStreamingWithAttachedDocsFallsBackToGlobalSearchWhenFilteredEmpty() {
+        when(promptService.getSystemPrompt()).thenReturn("sys");
+        when(sessionMemoryService.getMessages("session-1")).thenReturn(List.of());
+        when(queryRewriter.rewrite(any(), anyString())).thenReturn("q");
+        when(embeddingService.embed(anyString())).thenReturn(new double[]{0.1});
+
+        SearchResult hit = new SearchResult();
+        hit.setChunkId("101");
+        hit.setContent("全局内容");
+        hit.setScore(0.9);
+        hit.setMetadata(Map.of("doc_id", "doc-global", "source", "global.md",
+                "source_url", "/knowledge/doc-global/chunks"));
+        when(hybridSearchService.hybridSearch(any(), anyString(), anyString())).thenReturn(List.of());
+        when(hybridSearchService.hybridSearch(any(), anyString())).thenReturn(List.of(hit));
+        when(documentRepository.findNameByDocId("doc-global")).thenReturn("global.md");
+        when(promptService.buildUserPrompt(anyList(), anyString())).thenReturn("prompt");
+        when(promptService.groupChunksByDocument(anyList())).thenAnswer(inv -> {
+            List<com.ragsprout.agent.model.Chunk> chunks = inv.getArgument(0);
+            return chunks.isEmpty() ? List.of() : List.of(chunks);
+        });
+        doAnswer(inv -> {
+            SiliconFlowClient.StreamCallback cb = inv.getArgument(3);
+            cb.onComplete("全局答案[1]", 1, 2);
+            return null;
+        }).when(siliconFlowClient).streamChat(anyString(), anyString(), anyBoolean(),
+                any(SiliconFlowClient.StreamCallback.class));
+
+        ragPipeline.executeStreaming("总结附件", "session-1", false, false,
+                List.of("doc-empty"),
+                new RagPipeline.StreamCallback() {
+                    @Override
+                    public void onToken(String token) {
+                    }
+
+                    @Override
+                    public void onComplete(RagResponse response) {
+                        assertNotNull(response.getCitations());
+                        assertEquals(1, response.getCitations().size());
+                    }
+
+                    @Override
+                    public void onError(Exception e) {
+                        fail("unexpected error: " + e.getMessage());
+                    }
+                });
+
+        verify(hybridSearchService).hybridSearch(any(), eq("q"), eq("doc_id in [\"doc-empty\"]"));
+        verify(hybridSearchService).hybridSearch(any(), eq("q"));
+    }
+
+    @Test
+    void testStreamingWithOnlyInvalidDocIdsSkipsFilter() {
+        when(promptService.getSystemPrompt()).thenReturn("sys");
+        when(sessionMemoryService.getMessages("session-1")).thenReturn(List.of());
+        when(queryRewriter.rewrite(any(), anyString())).thenReturn("q");
+        when(embeddingService.embed(anyString())).thenReturn(new double[]{0.1});
+        when(hybridSearchService.hybridSearch(any(), anyString())).thenReturn(List.of());
+        doAnswer(inv -> {
+            SiliconFlowClient.StreamCallback cb = inv.getArgument(3);
+            cb.onComplete("答案", 1, 2);
+            return null;
+        }).when(siliconFlowClient).streamChat(anyString(), anyString(), anyBoolean(),
+                any(SiliconFlowClient.StreamCallback.class));
+
+        ragPipeline.executeStreaming("问题", "session-1", false, false,
+                List.of("../evil\" or doc_id != \"x"),
+                new RagPipeline.StreamCallback() {
+                    @Override
+                    public void onToken(String token) {
+                    }
+
+                    @Override
+                    public void onComplete(RagResponse response) {
+                    }
+
+                    @Override
+                    public void onError(Exception e) {
+                        fail("unexpected error: " + e.getMessage());
+                    }
+                });
+
+        verify(hybridSearchService, never()).hybridSearch(any(), anyString(), anyString());
+        verify(hybridSearchService).hybridSearch(any(), eq("q"));
+    }
+
+    @Test
     void testSystemPromptBoundsLongHistory() {
         when(sessionMemoryService.getMessages("session-1")).thenReturn(List.of(
                 new com.ragsprout.agent.model.ChatMessage("user", "很早的问题"),

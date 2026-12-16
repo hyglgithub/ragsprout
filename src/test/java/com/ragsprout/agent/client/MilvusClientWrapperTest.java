@@ -67,6 +67,51 @@ class MilvusClientWrapperTest {
     }
 
     @Test
+    void searchAppliesFilterWhenProvided() {
+        io.milvus.v2.service.vector.response.SearchResp resp =
+                mock(io.milvus.v2.service.vector.response.SearchResp.class);
+        when(resp.getSearchResults()).thenReturn(List.of(List.of()));
+        when(client.search(any(io.milvus.v2.service.vector.request.SearchReq.class))).thenReturn(resp);
+
+        wrapper.search(List.of(0.1f), 5, "doc_id in [\"d1\"]");
+
+        org.mockito.ArgumentCaptor<io.milvus.v2.service.vector.request.SearchReq> captor =
+                org.mockito.ArgumentCaptor.forClass(io.milvus.v2.service.vector.request.SearchReq.class);
+        verify(client).search(captor.capture());
+        assertEquals("doc_id in [\"d1\"]", captor.getValue().getFilter());
+    }
+
+    @Test
+    void bm25SearchAppliesFilterWhenProvided() {
+        io.milvus.v2.service.vector.response.SearchResp resp =
+                mock(io.milvus.v2.service.vector.response.SearchResp.class);
+        when(resp.getSearchResults()).thenReturn(List.of(List.of()));
+        when(client.search(any(io.milvus.v2.service.vector.request.SearchReq.class))).thenReturn(resp);
+
+        wrapper.bm25Search("query", 5, "doc_id in [\"d1\"]");
+
+        org.mockito.ArgumentCaptor<io.milvus.v2.service.vector.request.SearchReq> captor =
+                org.mockito.ArgumentCaptor.forClass(io.milvus.v2.service.vector.request.SearchReq.class);
+        verify(client).search(captor.capture());
+        assertEquals("doc_id in [\"d1\"]", captor.getValue().getFilter());
+    }
+
+    @Test
+    void searchWithoutFilterLeavesFilterUnset() {
+        io.milvus.v2.service.vector.response.SearchResp resp =
+                mock(io.milvus.v2.service.vector.response.SearchResp.class);
+        when(resp.getSearchResults()).thenReturn(List.of(List.of()));
+        when(client.search(any(io.milvus.v2.service.vector.request.SearchReq.class))).thenReturn(resp);
+
+        wrapper.search(List.of(0.1f), 5);
+
+        org.mockito.ArgumentCaptor<io.milvus.v2.service.vector.request.SearchReq> captor =
+                org.mockito.ArgumentCaptor.forClass(io.milvus.v2.service.vector.request.SearchReq.class);
+        verify(client).search(captor.capture());
+        assertNull(captor.getValue().getFilter());
+    }
+
+    @Test
     void updateByPrimaryKeyDoesNotFlushAndReturnsNewId() {
         QueryResp queryResp = mock(QueryResp.class);
         QueryResp.QueryResult result = QueryResp.QueryResult.builder()

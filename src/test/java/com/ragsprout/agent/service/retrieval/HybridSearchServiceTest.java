@@ -71,4 +71,22 @@ class HybridSearchServiceTest {
         verify(rerankerService).rerank(eq("query"), argThat(list -> list.size() == 2), eq(3));
         assertEquals(2, results.size());
     }
+
+    @Test
+    void filteredSearchPassesFilterToDenseAndSparseRecall() {
+        when(milvusService.search(any(), eq(20), eq("doc_id in [\"d1\"]")))
+                .thenReturn(List.of(result("d1")));
+        when(milvusService.bm25Search(eq("query"), eq(20), eq("doc_id in [\"d1\"]")))
+                .thenReturn(List.of(result("d2")));
+        when(rerankerService.rerank(anyString(), anyList(), eq(3)))
+                .thenAnswer(inv -> inv.getArgument(1));
+
+        List<SearchResult> results = hybridSearchService.hybridSearch(
+                new double[]{0.1}, "query", "doc_id in [\"d1\"]");
+
+        assertEquals(2, results.size());
+        verify(milvusService).search(any(), eq(20), eq("doc_id in [\"d1\"]"));
+        verify(milvusService).bm25Search("query", 20, "doc_id in [\"d1\"]");
+        verify(milvusService, never()).search(any(), anyInt());
+    }
 }
