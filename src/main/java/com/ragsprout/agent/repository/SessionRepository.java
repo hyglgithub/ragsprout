@@ -73,7 +73,11 @@ public class SessionRepository {
         );
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public void deleteSession(String sessionId) {
+        // SQLite 的 PRAGMA foreign_keys 是连接级别的，连接池里其他连接可能未开启级联删除，
+        // 因此显式删除消息，避免孤儿消息留在库里
+        jdbc.update("DELETE FROM messages WHERE session_id = ?", sessionId);
         jdbc.update("DELETE FROM sessions WHERE session_id = ?", sessionId);
     }
 
@@ -101,17 +105,63 @@ public class SessionRepository {
         jdbc.update("UPDATE sessions SET title = ? WHERE session_id = ?", title, sessionId);
     }
 
+    private static final int SEARCH_LIMIT = 20;
+    private static final int SEARCH_SCAN_LIMIT = 200;
+
+    static String escapeLike(String keyword) {
+        return keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
     public List<Map<String, Object>> searchByKeyword(String keyword) {
-        return jdbc.queryForList(
-                "SELECT DISTINCT s.session_id, s.title, m.created_at, " +
-                "SUBSTR(m.content, MAX(1, INSTR(m.content, ?) - 20), 60) AS matched_preview " +
+        if (keyword == null || keyword.isEmpty()) {
+            return List.of();
+        }
+        String escaped = escapeLike(keyword);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT s.session_id, s.title, m.content, m.created_at " +
                 "FROM sessions s " +
                 "JOIN messages m ON s.session_id = m.session_id " +
-                "WHERE m.content LIKE '%' || ? || '%' " +
-                "ORDER BY m.created_at DESC " +
-                "LIMIT 20",
-                keyword, keyword
+                "WHERE m.content LIKE '%' || ? || '%' ESCAPE '\\' " +
+                "ORDER BY m.created_at DESC, m.id DESC " +
+                "LIMIT ?",
+                escaped, SEARCH_SCAN_LIMIT
         );
+
+        List<Map<String, Object>> sessions = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Map<String, Object> row : rows) {
+            String sessionId = String.valueOf(row.get("session_id"));
+            if (!seen.add(sessionId)) {
+                continue;
+            }
+            String content = row.get("content") == null ? "" : String.valueOf(row.get("content"));
+            Map<String, Object> session = new LinkedHashMap<>();
+            session.put("session_id", row.get("session_id"));
+            session.put("title", row.get("title"));
+            session.put("created_at", row.get("created_at"));
+            session.put("matched_preview", buildPreview(content, keyword));
+            sessions.add(session);
+            if (sessions.size() >= SEARCH_LIMIT) {
+                break;
+            }
+        }
+        return sessions;
+    }
+
+    /** 截取命中关键词前后的 60 字符作为预览，大小写不敏感。 */
+    private static String buildPreview(String content, String keyword) {
+        String flat = content.replaceAll("\\s+", " ").trim();
+        int index = flat.toLowerCase(Locale.ROOT).indexOf(keyword.toLowerCase(Locale.ROOT));
+        int start = index < 0 ? 0 : Math.max(0, index - 20);
+        int end = Math.min(flat.length(), start + 60);
+        String preview = flat.substring(start, end);
+        if (start > 0) {
+            preview = "…" + preview;
+        }
+        if (end < flat.length()) {
+            preview = preview + "…";
+        }
+        return preview;
     }
 
     public boolean sessionExists(String sessionId) {

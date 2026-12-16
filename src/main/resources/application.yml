@@ -6,6 +6,8 @@ spring:
   datasource:
     url: jdbc:sqlite:data/ragsprout.db
     driver-class-name: org.sqlite.JDBC
+    hikari:
+      connection-init-sql: PRAGMA foreign_keys = ON
   sql:
     init:
       mode: always
