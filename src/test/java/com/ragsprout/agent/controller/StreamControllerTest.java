@@ -141,6 +141,31 @@ class StreamControllerTest {
     }
 
     @Test
+    void tokenAndThinkingEventsPreserveLeadingSpacesViaJsonPayload() throws Exception {
+        doAnswer(inv -> {
+            RagPipeline.StreamCallback cb = inv.getArgument(4);
+            cb.onThinking(" step one");
+            cb.onToken(" Quantum");
+            cb.onToken(" Protocol");
+            cb.onComplete(new com.ragsprout.agent.model.RagResponse());
+            return null;
+        }).when(ragPipeline).executeStreaming(anyString(), any(), anyBoolean(), anyBoolean(),
+                any(RagPipeline.StreamCallback.class));
+
+        MvcResult result = mockMvc.perform(post("/api/rag/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"q\"}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        mockMvc.perform(asyncDispatch(result)).andExpect(status().isOk());
+
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertTrue(body.contains("\"thinking\":\" step one\""), "thinking payload: " + body);
+        assertTrue(body.contains("\"token\":\" Quantum\""), "token payload: " + body);
+        assertTrue(body.contains("\"token\":\" Protocol\""), "token payload: " + body);
+    }
+
+    @Test
     void emitterTimeoutUsesConfiguredValue() {
         StreamController.StreamRequest request = new StreamController.StreamRequest();
         request.setQuestion("q");

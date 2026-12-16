@@ -357,6 +357,25 @@ const titleFromQuestion = (question: string): string => {
   return clean.length > 30 ? `${clean.slice(0, 30)}…` : clean
 }
 
+/** token / thinking 事件以 JSON 对象传输（`{"token":" word"}`），兼容旧的纯文本格式 */
+const decodeTextDelta = (data: string, field: 'token' | 'thinking'): string => {
+  if (!data) {
+    return ''
+  }
+  if (data.startsWith('{')) {
+    try {
+      const payload = JSON.parse(data) as Record<string, unknown>
+      const value = payload[field]
+      if (typeof value === 'string') {
+        return value
+      }
+    } catch {
+      // 解析失败时按纯文本处理
+    }
+  }
+  return data
+}
+
 /** 收集本轮用户消息里附带的文档 ID（图片附件为本地 id，不参与知识库过滤） */
 const extractAttachedDocIds = (body: CreateMessageRequest): string[] => {
   const messages = body.messages
@@ -476,7 +495,8 @@ export async function* streamMessage(
       continue
     }
     if (event === 'thinking') {
-      if (!data) {
+      const thinking = decodeTextDelta(data, 'thinking')
+      if (!thinking) {
         continue
       }
       if (blockKind !== 'thinking') {
@@ -494,12 +514,13 @@ export async function* streamMessage(
       yield {
         type: 'content_block_delta',
         index: blockIndex,
-        delta: { type: 'thinking_delta', thinking: data },
+        delta: { type: 'thinking_delta', thinking },
       }
       continue
     }
     if (event === 'token') {
-      if (!data) {
+      const token = decodeTextDelta(data, 'token')
+      if (!token) {
         continue
       }
       if (blockKind !== 'text') {
@@ -514,11 +535,11 @@ export async function* streamMessage(
           content_block: { type: 'text', text: '' },
         }
       }
-      answerLength += data.length
+      answerLength += token.length
       yield {
         type: 'content_block_delta',
         index: blockIndex,
-        delta: { type: 'text_delta', text: data },
+        delta: { type: 'text_delta', text: token },
       }
       continue
     }

@@ -44,10 +44,11 @@ public class StreamController {
                             @Override
                             public void onToken(String token) {
                                 try {
+                                    // 以 JSON 对象下发：SSE 规范会吞掉 data 行冒号后的首个空格，
+                                    // 纯文本 token 的首空格（英文分词）会丢失
                                     emitter.send(SseEmitter.event()
                                             .name("token")
-                                            .data(token));
-                                    // log.info("SSE send token: {}", token);
+                                            .data(Map.of("token", token)));
                                 } catch (IOException e) {
                                     log.warn("SSE send failed", e);
                                 }
@@ -58,7 +59,7 @@ public class StreamController {
                                 try {
                                     emitter.send(SseEmitter.event()
                                             .name("thinking")
-                                            .data(thinking));
+                                            .data(Map.of("thinking", thinking)));
                                 } catch (IOException e) {
                                     log.warn("SSE send thinking failed", e);
                                 }
