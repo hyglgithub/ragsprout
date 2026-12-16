@@ -19,4 +19,6 @@ public class SiliconFlowConfig {
     private int embeddingBatchSize = 32;
     /** 重试退避的起始间隔（毫秒），按 1x、2x、4x 递增 */
     private long retryBaseDelayMs = 1000;
+    /** 语音转写模型（SiliconFlow /audio/transcriptions） */
+    private String transcriptionModel = "FunAudioLLM/SenseVoiceSmall";
 }

@@ -482,6 +482,44 @@ public class SiliconFlowClient {
         return attempt;
     }
 
+    /**
+     * 语音转写（OpenAI 兼容 /audio/transcriptions）。audio 为 WAV/Ogg 等音频字节。
+     */
+    public String transcribe(byte[] audio, String fileName, String model) {
+        return executeWithRetry(() -> {
+            RequestBody filePart = RequestBody.create(audio, MediaType.parse("audio/wav"));
+            MultipartBody requestBody = new MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("file",
+                            fileName != null && !fileName.isBlank() ? fileName : "recording.wav",
+                            filePart)
+                    .addFormDataPart("model",
+                            model != null ? model : config.getTranscriptionModel())
+                    .build();
+            Request request = new Request.Builder()
+                    .url(config.getBaseUrl() + "/audio/transcriptions")
+                    .addHeader("Authorization", "Bearer " + config.getApiKey())
+                    .post(requestBody)
+                    .build();
+            try (Response response = httpClient.newCall(request).execute()) {
+                if (!response.isSuccessful()) {
+                    String errorBody = response.body() != null ? response.body().string() : "no body";
+                    throw new RagException.GenerationException(
+                            "Transcription API failed: HTTP " + response.code() + " - " + errorBody,
+                            isRetryableStatus(response.code()));
+                }
+                String responseBody = response.body().string();
+                JsonObject json = gson.fromJson(responseBody, JsonObject.class);
+                if (json == null || !json.has("text") || json.get("text").isJsonNull()) {
+                    return "";
+                }
+                return json.get("text").getAsString();
+            } catch (IOException e) {
+                throw new RagException.GenerationException("Transcription API call failed", e);
+            }
+        }, "transcribe");
+    }
+
     public List<RerankResult> rerank(String query, List<String> documents, int topN) {
         return executeWithRetry(() -> {
             JsonObject requestBody = new JsonObject();
