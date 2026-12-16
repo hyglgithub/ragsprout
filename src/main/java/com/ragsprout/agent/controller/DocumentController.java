@@ -198,6 +198,118 @@ public class DocumentController {
         }
     }
 
+    @PostMapping("/{docId}/reindex")
+    @Operation(summary = "Re-parse, chunk and embed a stored document")
+    public ResponseEntity<Map<String, Object>> reindexDocument(@PathVariable String docId) {
+        Map<String, Object> document = knowledgeService.requireDocument(docId);
+        String fileName = document.get("name") != null ? String.valueOf(document.get("name")) : docId;
+        String source = document.get("source") != null ? String.valueOf(document.get("source")) : "用户上传";
+        String filePath = (String) document.get("file_path");
+        if (filePath == null || filePath.isEmpty()) {
+            throw new com.ragsprout.agent.exception.RagException(
+                    "FILE_NOT_FOUND", "文档缺少原始文件，无法重新索引");
+        }
+        byte[] bytes;
+        try {
+            bytes = fileStorageService.readBytes(filePath);
+        } catch (com.ragsprout.agent.exception.RagException e) {
+            throw new com.ragsprout.agent.exception.RagException(
+                    "FILE_NOT_FOUND", "原文档文件不存在或无法读取，无法重新索引");
+        }
+
+        // 先完成解析、切块与向量化（失败时不触碰现有索引）
+        ParseResult parseResult = documentService.parseDocument(fileName, bytes);
+        if (!parseResult.isSuccess()) {
+            throw new com.ragsprout.agent.exception.RagException.DocumentParseException(
+                    "文档解析失败：" + parseResult.getErrorMessage());
+        }
+        List<Chunk> chunks = chunkService.chunkText(
+                parseResult.getContent(),
+                ragConfig.getChunkSize(),
+                ragConfig.getChunkOverlap(),
+                source,
+                parseResult.getMimeType()
+        );
+        if (chunks.isEmpty()) {
+            throw new com.ragsprout.agent.exception.RagException.DocumentParseException(
+                    "未从文档中提取到有效文本");
+        }
+        List<String> texts = chunks.stream().map(Chunk::getContent).toList();
+        List<double[]> embeddings = embeddingService.embedBatch(texts);
+
+        String sourceUrl = "/knowledge/" + docId + "/chunks";
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (int i = 0; i < chunks.size(); i++) {
+            Map<String, Object> row = new HashMap<>();
+            row.put("chunk_text", chunks.get(i).getContent());
+            row.put("text_dense", embeddings.get(i));
+            row.put("doc_id", docId);
+            row.put("source", fileName);
+            row.put("source_url", sourceUrl);
+            rows.add(row);
+        }
+
+        // 替换旧切片；写入失败时尽力恢复旧切片
+        var oldChunks = milvusClient.queryByDocId(docId);
+        milvusClient.deleteByDocId(docId);
+        try {
+            milvusClient.insert(rows);
+        } catch (Exception e) {
+            restoreOldChunks(docId, oldChunks);
+            throw new com.ragsprout.agent.exception.RagException(
+                    "REINDEX_FAILED", "写入向量库失败：" + e.getMessage(), e);
+        }
+        documentRepository.updateChunkCount(docId, rows.size());
+        log.info("Re-indexed document {} ({} chunks, indexed={})", docId, rows.size(), true);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("id", docId);
+        result.put("name", fileName);
+        result.put("indexed", true);
+        result.put("chunkCount", rows.size());
+        return ResponseEntity.ok(result);
+    }
+
+    private void restoreOldChunks(String docId,
+                                  List<io.milvus.v2.service.vector.response.QueryResp.QueryResult> oldChunks) {
+        if (oldChunks == null || oldChunks.isEmpty()) {
+            return;
+        }
+        try {
+            List<String> texts = new ArrayList<>();
+            List<Map<String, Object>> metas = new ArrayList<>();
+            for (var old : oldChunks) {
+                Map<String, Object> entity = old.getEntity();
+                if (entity == null || entity.get("chunk_text") == null) {
+                    continue;
+                }
+                texts.add(String.valueOf(entity.get("chunk_text")));
+                metas.add(entity);
+            }
+            if (texts.isEmpty()) {
+                return;
+            }
+            List<double[]> embeddings = embeddingService.embedBatch(texts);
+            List<Map<String, Object>> restoreRows = new ArrayList<>();
+            for (int i = 0; i < texts.size(); i++) {
+                Map<String, Object> entity = metas.get(i);
+                Map<String, Object> row = new HashMap<>();
+                row.put("chunk_text", texts.get(i));
+                row.put("text_dense", embeddings.get(i));
+                row.put("doc_id", docId);
+                row.put("source", entity.get("source") != null
+                        ? String.valueOf(entity.get("source")) : docId);
+                row.put("source_url", entity.get("source_url") != null
+                        ? String.valueOf(entity.get("source_url")) : "/knowledge/" + docId + "/chunks");
+                restoreRows.add(row);
+            }
+            milvusClient.insert(restoreRows);
+            log.warn("Restored {} previous chunks for {} after failed re-index", restoreRows.size(), docId);
+        } catch (Exception e) {
+            log.error("Failed to restore previous chunks for {}: {}", docId, e.getMessage());
+        }
+    }
+
     @PatchMapping("/{docId}")
     @Operation(summary = "Rename a document")
     public ResponseEntity<Map<String, Object>> renameDocument(
