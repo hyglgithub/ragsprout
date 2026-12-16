@@ -307,6 +307,81 @@ class RagPipelineTest {
     }
 
     @Test
+    void testStreamingCompletionReportsTokenUsage() {
+        when(promptService.getSystemPrompt()).thenReturn("sys");
+        when(sessionMemoryService.getMessages("session-1")).thenReturn(List.of());
+        when(embeddingService.embed(anyString())).thenReturn(new double[]{0.1});
+        when(hybridSearchService.hybridSearch(any(), anyString())).thenReturn(List.of());
+        when(queryRewriter.rewrite(any(), anyString())).thenReturn("q");
+        doAnswer(inv -> {
+            SiliconFlowClient.StreamCallback cb = inv.getArgument(3);
+            cb.onToken("答案");
+            cb.onComplete("答案", 120, 45);
+            return null;
+        }).when(siliconFlowClient).streamChat(anyString(), anyString(), anyBoolean(),
+                any(SiliconFlowClient.StreamCallback.class));
+
+        java.util.concurrent.atomic.AtomicReference<RagResponse> completed =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        ragPipeline.executeStreaming("我的问题", "session-1", new RagPipeline.StreamCallback() {
+            @Override
+            public void onToken(String token) {
+            }
+
+            @Override
+            public void onComplete(RagResponse response) {
+                completed.set(response);
+            }
+
+            @Override
+            public void onError(Exception e) {
+            }
+        });
+
+        assertNotNull(completed.get());
+        assertNotNull(completed.get().getUsage());
+        assertEquals(120, completed.get().getUsage().getPromptTokens());
+        assertEquals(45, completed.get().getUsage().getCompletionTokens());
+        assertEquals(165, completed.get().getUsage().getTotalTokens());
+    }
+
+    @Test
+    void testStreamingToolCompletionReportsTokenUsage() {
+        when(intentClassifier.classify(any(), anyString()))
+                .thenReturn(new IntentClassifier.IntentResult(IntentClassifier.INTENT_TOOL, 0.95));
+        when(promptService.getSystemPrompt()).thenReturn("sys");
+        doAnswer(inv -> {
+            SiliconFlowClient.StreamCallback cb = inv.getArgument(2);
+            cb.onToken("工具结果");
+            cb.onComplete("工具结果", 50, 20);
+            return null;
+        }).when(functionCallService).chatWithToolsStreaming(anyString(), anyString(),
+                any(SiliconFlowClient.StreamCallback.class));
+
+        java.util.concurrent.atomic.AtomicReference<RagResponse> completed =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        ragPipeline.executeStreaming("查一下订单", "session-1", new RagPipeline.StreamCallback() {
+            @Override
+            public void onToken(String token) {
+            }
+
+            @Override
+            public void onComplete(RagResponse response) {
+                completed.set(response);
+            }
+
+            @Override
+            public void onError(Exception e) {
+            }
+        });
+
+        assertNotNull(completed.get());
+        assertNotNull(completed.get().getUsage());
+        assertEquals(50, completed.get().getUsage().getPromptTokens());
+        assertEquals(20, completed.get().getUsage().getCompletionTokens());
+    }
+
+    @Test
     void testStreamingToolFailurePersistsQuestionAndPartialAnswer() {
         when(intentClassifier.classify(any(), anyString()))
                 .thenReturn(new IntentClassifier.IntentResult(IntentClassifier.INTENT_TOOL, 0.95));

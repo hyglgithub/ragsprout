@@ -377,6 +377,12 @@ public class RagPipeline {
                         } else {
                             response.setCitations(new ArrayList<>());
                         }
+                        if (promptTokens > 0 || completionTokens > 0) {
+                            response.setUsage(new com.ragsprout.agent.model.StreamUsage(
+                                    promptTokens, completionTokens));
+                            log.info("Stream completed (session={}): promptTokens={}, completionTokens={}",
+                                    sessionId, promptTokens, completionTokens);
+                        }
                         String thinkingText = thinkingBuffer.length() > 0
                                 ? thinkingBuffer.toString() : null;
                         Integer thinkingSeconds = resolveThinkingSeconds(thinkingText, thinkingWindow);
@@ -425,6 +431,12 @@ public class RagPipeline {
                         response.setAnswer(fullContent);
                         response.setSessionId(sessionId);
                         response.setCitations(new ArrayList<>());
+                        if (promptTokens > 0 || completionTokens > 0) {
+                            response.setUsage(new com.ragsprout.agent.model.StreamUsage(
+                                    promptTokens, completionTokens));
+                            log.info("Tool stream completed (session={}): promptTokens={}, completionTokens={}",
+                                    sessionId, promptTokens, completionTokens);
+                        }
                         persistToSqlite(sessionId, question, fullContent, response.getCitations());
                         callback.onComplete(response);
                     }
@@ -585,16 +597,21 @@ public class RagPipeline {
         java.util.Set<Integer> addedIndices = new java.util.HashSet<>();
         java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("\\[(\\d+)]");
         java.util.regex.Matcher matcher = pattern.matcher(answer);
+        List<List<Chunk>> documents = promptService.groupChunksByDocument(chunks);
 
         while (matcher.find()) {
             int index = Integer.parseInt(matcher.group(1));
-            if (index >= 1 && index <= chunks.size() && !addedIndices.contains(index)) {
-                Chunk chunk = chunks.get(index - 1);
+            if (index >= 1 && index <= documents.size() && !addedIndices.contains(index)) {
+                List<Chunk> documentChunks = documents.get(index - 1);
+                Chunk first = documentChunks.get(0);
                 RagResponse.CitationInfo citation = new RagResponse.CitationInfo();
                 citation.setIndex(index);
-                citation.setSource(chunk.getSource());
-                citation.setSourceUrl(chunk.getSourceUrl());
-                citation.setChunkContent(chunk.getContent());
+                citation.setSource(first.getSource());
+                citation.setSourceUrl(first.getSourceUrl());
+                citation.setChunkContent(documentChunks.stream()
+                        .map(Chunk::getContent)
+                        .filter(content -> content != null && !content.isBlank())
+                        .collect(java.util.stream.Collectors.joining("\n\n")));
                 citations.add(citation);
                 addedIndices.add(index);
             }

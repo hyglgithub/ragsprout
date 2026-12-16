@@ -294,6 +294,7 @@ public class SiliconFlowClient {
                 enableThinking ? config.getThinkingMaxTokens() : config.getStreamMaxTokens());
         requestBody.addProperty("stream", true);
         requestBody.addProperty("enable_thinking", enableThinking);
+        requestBody.add("stream_options", gson.toJsonTree(java.util.Map.of("include_usage", true)));
 
         JsonArray messages = new JsonArray();
         if (systemPrompt != null && !systemPrompt.isEmpty()) {
@@ -410,6 +411,7 @@ public class SiliconFlowClient {
         requestBody.addProperty("temperature", 0.7);
         requestBody.addProperty("max_tokens", config.getStreamMaxTokens());
         requestBody.addProperty("stream", true);
+        requestBody.add("stream_options", gson.toJsonTree(java.util.Map.of("include_usage", true)));
 
         JsonArray messagesArray = new JsonArray();
         if (systemPrompt != null && !systemPrompt.isEmpty()) {
