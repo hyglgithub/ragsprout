@@ -222,6 +222,10 @@ class RagPipelineTest {
         when(documentRepository.findNameByDocId("doc-1")).thenReturn("新文件名.md");
         when(promptService.getSystemPrompt()).thenReturn("sys");
         when(promptService.buildUserPrompt(anyList(), anyString())).thenReturn("prompt");
+        when(promptService.groupChunksByDocument(anyList())).thenAnswer(inv -> {
+            List<com.ragsprout.agent.model.Chunk> chunks = inv.getArgument(0);
+            return chunks.isEmpty() ? List.of() : List.of(chunks);
+        });
         when(functionCallService.chatWithTools(anyString(), anyString())).thenReturn("答案见资料[1]");
 
         RagResponse result = ragPipeline.execute("退货政策是什么？", "session-1");

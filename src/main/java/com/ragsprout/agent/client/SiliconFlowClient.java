@@ -38,15 +38,25 @@ public class SiliconFlowClient {
     private static final int MAX_RETRIES = 3;
     private static final long BASE_DELAY_MS = 1000;
 
+    /** 408/429/5xx 属于瞬时故障，值得重试；其余 4xx 重试也不会成功 */
+    private static boolean isRetryableStatus(int statusCode) {
+        return statusCode == 408 || statusCode == 429 || statusCode >= 500;
+    }
+
     private <T> T executeWithRetry(java.util.function.Supplier<T> operation, String operationName) {
         Exception lastException = null;
+        long baseDelay = config.getRetryBaseDelayMs() > 0
+                ? config.getRetryBaseDelayMs() : BASE_DELAY_MS;
         for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
             try {
                 return operation.get();
             } catch (RagException e) {
                 lastException = e;
+                if (!e.isRetryable()) {
+                    throw e;
+                }
                 if (attempt < MAX_RETRIES) {
-                    long delay = BASE_DELAY_MS * (long) Math.pow(2, attempt);
+                    long delay = baseDelay * (long) Math.pow(2, attempt);
                     log.warn("{} failed (attempt {}/{}), retrying in {}ms: {}",
                             operationName, attempt + 1, MAX_RETRIES + 1, delay, e.getMessage());
                     try {
@@ -81,7 +91,8 @@ public class SiliconFlowClient {
                 if (!response.isSuccessful()) {
                     String errorBody = response.body() != null ? response.body().string() : "no body";
                     throw new RagException.EmbeddingException(
-                            "Embedding API failed: HTTP " + response.code() + " - " + errorBody);
+                            "Embedding API failed: HTTP " + response.code() + " - " + errorBody,
+                            isRetryableStatus(response.code()));
                 }
 
                 String responseBody = response.body().string();
@@ -108,27 +119,28 @@ public class SiliconFlowClient {
     }
 
     public String chat(String systemPrompt, String userMessage) {
+        return chat(systemPrompt, userMessage, null);
+    }
+
+    public String chat(String systemPrompt, String userMessage, String model) {
         return executeWithRetry(() -> {
             JsonObject requestBody = new JsonObject();
-            requestBody.addProperty("model", config.getChatModel());
+            requestBody.addProperty("model", model != null ? model : config.getChatModel());
             requestBody.addProperty("temperature", 0.1);
             requestBody.addProperty("max_tokens", 1024);
             requestBody.addProperty("stream", false);
 
             JsonArray messages = new JsonArray();
-
             if (systemPrompt != null && !systemPrompt.isEmpty()) {
                 JsonObject systemMsg = new JsonObject();
                 systemMsg.addProperty("role", "system");
                 systemMsg.addProperty("content", systemPrompt);
                 messages.add(systemMsg);
             }
-
             JsonObject userMsg = new JsonObject();
             userMsg.addProperty("role", "user");
             userMsg.addProperty("content", userMessage);
             messages.add(userMsg);
-
             requestBody.add("messages", messages);
 
             Request request = new Request.Builder()
@@ -144,9 +156,9 @@ public class SiliconFlowClient {
                 if (!response.isSuccessful()) {
                     String errorBody = response.body() != null ? response.body().string() : "no body";
                     throw new RagException.GenerationException(
-                            "Chat API failed: HTTP " + response.code() + " - " + errorBody);
+                            "Chat API failed: HTTP " + response.code() + " - " + errorBody,
+                            isRetryableStatus(response.code()));
                 }
-
                 String responseBody = response.body().string();
                 JsonObject json = gson.fromJson(responseBody, JsonObject.class);
                 return json.getAsJsonArray("choices")
@@ -159,139 +171,99 @@ public class SiliconFlowClient {
         }, "chat");
     }
 
-    public String chat(String systemPrompt, String userMessage, String model) {
-        JsonObject requestBody = new JsonObject();
-        requestBody.addProperty("model", model != null ? model : config.getChatModel());
-        requestBody.addProperty("temperature", 0.1);
-        requestBody.addProperty("max_tokens", 1024);
-        requestBody.addProperty("stream", false);
-
-        JsonArray messages = new JsonArray();
-        if (systemPrompt != null && !systemPrompt.isEmpty()) {
-            JsonObject systemMsg = new JsonObject();
-            systemMsg.addProperty("role", "system");
-            systemMsg.addProperty("content", systemPrompt);
-            messages.add(systemMsg);
-        }
-        JsonObject userMsg = new JsonObject();
-        userMsg.addProperty("role", "user");
-        userMsg.addProperty("content", userMessage);
-        messages.add(userMsg);
-        requestBody.add("messages", messages);
-
-        Request request = new Request.Builder()
-                .url(config.getBaseUrl() + "/chat/completions")
-                .addHeader("Authorization", "Bearer " + config.getApiKey())
-                .addHeader("Content-Type", "application/json")
-                .post(RequestBody.create(
-                        gson.toJson(requestBody),
-                        MediaType.parse("application/json")))
-                .build();
-
-        try (Response response = httpClient.newCall(request).execute()) {
-            if (!response.isSuccessful()) {
-                String errorBody = response.body() != null ? response.body().string() : "no body";
-                throw new RagException.GenerationException(
-                        "Chat API failed: HTTP " + response.code() + " - " + errorBody);
-            }
-            String responseBody = response.body().string();
-            JsonObject json = gson.fromJson(responseBody, JsonObject.class);
-            return json.getAsJsonArray("choices")
-                    .get(0).getAsJsonObject()
-                    .getAsJsonObject("message")
-                    .get("content").getAsString();
-        } catch (IOException e) {
-            throw new RagException.GenerationException("Chat API call failed", e);
-        }
-    }
-
     public String chatWithMessages(String systemPrompt, List<JsonObject> messages, String model) {
-        JsonObject requestBody = new JsonObject();
-        requestBody.addProperty("model", model != null ? model : config.getChatModel());
-        requestBody.addProperty("temperature", 0.1);
-        requestBody.addProperty("max_tokens", 1024);
+        return executeWithRetry(() -> {
+            JsonObject requestBody = new JsonObject();
+            requestBody.addProperty("model", model != null ? model : config.getChatModel());
+            requestBody.addProperty("temperature", 0.1);
+            requestBody.addProperty("max_tokens", 1024);
 
-        JsonArray messagesArray = new JsonArray();
-        if (systemPrompt != null && !systemPrompt.isEmpty()) {
-            JsonObject sysMsg = new JsonObject();
-            sysMsg.addProperty("role", "system");
-            sysMsg.addProperty("content", systemPrompt);
-            messagesArray.add(sysMsg);
-        }
-        for (JsonObject msg : messages) {
-            messagesArray.add(msg);
-        }
-        requestBody.add("messages", messagesArray);
-
-        Request request = new Request.Builder()
-                .url(config.getBaseUrl() + "/chat/completions")
-                .addHeader("Authorization", "Bearer " + config.getApiKey())
-                .addHeader("Content-Type", "application/json")
-                .post(RequestBody.create(
-                        gson.toJson(requestBody),
-                        MediaType.parse("application/json")))
-                .build();
-
-        try (Response response = httpClient.newCall(request).execute()) {
-            if (!response.isSuccessful()) {
-                String errorBody = response.body() != null ? response.body().string() : "no body";
-                throw new RagException.GenerationException(
-                        "Chat API failed: HTTP " + response.code() + " - " + errorBody);
+            JsonArray messagesArray = new JsonArray();
+            if (systemPrompt != null && !systemPrompt.isEmpty()) {
+                JsonObject sysMsg = new JsonObject();
+                sysMsg.addProperty("role", "system");
+                sysMsg.addProperty("content", systemPrompt);
+                messagesArray.add(sysMsg);
             }
-            String responseBody = response.body().string();
-            JsonObject json = gson.fromJson(responseBody, JsonObject.class);
-            return json.getAsJsonArray("choices")
-                    .get(0).getAsJsonObject()
-                    .getAsJsonObject("message")
-                    .get("content").getAsString();
-        } catch (IOException e) {
-            throw new RagException.GenerationException("Chat API call failed", e);
-        }
+            for (JsonObject msg : messages) {
+                messagesArray.add(msg);
+            }
+            requestBody.add("messages", messagesArray);
+
+            Request request = new Request.Builder()
+                    .url(config.getBaseUrl() + "/chat/completions")
+                    .addHeader("Authorization", "Bearer " + config.getApiKey())
+                    .addHeader("Content-Type", "application/json")
+                    .post(RequestBody.create(
+                            gson.toJson(requestBody),
+                            MediaType.parse("application/json")))
+                    .build();
+
+            try (Response response = httpClient.newCall(request).execute()) {
+                if (!response.isSuccessful()) {
+                    String errorBody = response.body() != null ? response.body().string() : "no body";
+                    throw new RagException.GenerationException(
+                            "Chat API failed: HTTP " + response.code() + " - " + errorBody,
+                            isRetryableStatus(response.code()));
+                }
+                String responseBody = response.body().string();
+                JsonObject json = gson.fromJson(responseBody, JsonObject.class);
+                return json.getAsJsonArray("choices")
+                        .get(0).getAsJsonObject()
+                        .getAsJsonObject("message")
+                        .get("content").getAsString();
+            } catch (IOException e) {
+                throw new RagException.GenerationException("Chat API call failed", e);
+            }
+        }, "chatWithMessages");
     }
 
     public JsonObject chatWithTools(String systemPrompt, String userMessage,
                                      JsonArray tools, String model) {
-        JsonObject requestBody = new JsonObject();
-        requestBody.addProperty("model", model != null ? model : config.getChatModel());
-        requestBody.addProperty("temperature", 0.1);
-        requestBody.addProperty("max_tokens", 2048);
+        return executeWithRetry(() -> {
+            JsonObject requestBody = new JsonObject();
+            requestBody.addProperty("model", model != null ? model : config.getChatModel());
+            requestBody.addProperty("temperature", 0.1);
+            requestBody.addProperty("max_tokens", 2048);
 
-        JsonArray messages = new JsonArray();
-        if (systemPrompt != null && !systemPrompt.isEmpty()) {
-            JsonObject sysMsg = new JsonObject();
-            sysMsg.addProperty("role", "system");
-            sysMsg.addProperty("content", systemPrompt);
-            messages.add(sysMsg);
-        }
-        JsonObject userMsg = new JsonObject();
-        userMsg.addProperty("role", "user");
-        userMsg.addProperty("content", userMessage);
-        messages.add(userMsg);
-
-        requestBody.add("messages", messages);
-        requestBody.add("tools", tools);
-        requestBody.addProperty("tool_choice", "auto");
-
-        Request request = new Request.Builder()
-                .url(config.getBaseUrl() + "/chat/completions")
-                .addHeader("Authorization", "Bearer " + config.getApiKey())
-                .addHeader("Content-Type", "application/json")
-                .post(RequestBody.create(
-                        gson.toJson(requestBody),
-                        MediaType.parse("application/json")))
-                .build();
-
-        try (Response response = httpClient.newCall(request).execute()) {
-            if (!response.isSuccessful()) {
-                String errorBody = response.body() != null ? response.body().string() : "no body";
-                throw new RagException.GenerationException(
-                        "Chat API failed: HTTP " + response.code() + " - " + errorBody);
+            JsonArray messages = new JsonArray();
+            if (systemPrompt != null && !systemPrompt.isEmpty()) {
+                JsonObject sysMsg = new JsonObject();
+                sysMsg.addProperty("role", "system");
+                sysMsg.addProperty("content", systemPrompt);
+                messages.add(sysMsg);
             }
-            String responseBody = response.body().string();
-            return gson.fromJson(responseBody, JsonObject.class);
-        } catch (IOException e) {
-            throw new RagException.GenerationException("Chat API call failed", e);
-        }
+            JsonObject userMsg = new JsonObject();
+            userMsg.addProperty("role", "user");
+            userMsg.addProperty("content", userMessage);
+            messages.add(userMsg);
+
+            requestBody.add("messages", messages);
+            requestBody.add("tools", tools);
+            requestBody.addProperty("tool_choice", "auto");
+
+            Request request = new Request.Builder()
+                    .url(config.getBaseUrl() + "/chat/completions")
+                    .addHeader("Authorization", "Bearer " + config.getApiKey())
+                    .addHeader("Content-Type", "application/json")
+                    .post(RequestBody.create(
+                            gson.toJson(requestBody),
+                            MediaType.parse("application/json")))
+                    .build();
+
+            try (Response response = httpClient.newCall(request).execute()) {
+                if (!response.isSuccessful()) {
+                    String errorBody = response.body() != null ? response.body().string() : "no body";
+                    throw new RagException.GenerationException(
+                            "Chat API failed: HTTP " + response.code() + " - " + errorBody,
+                            isRetryableStatus(response.code()));
+                }
+                String responseBody = response.body().string();
+                return gson.fromJson(responseBody, JsonObject.class);
+            } catch (IOException e) {
+                throw new RagException.GenerationException("Chat API call failed", e);
+            }
+        }, "chatWithTools");
     }
 
     public interface StreamCallback {
@@ -567,7 +539,8 @@ public class SiliconFlowClient {
                 if (!response.isSuccessful()) {
                     String errorBody = response.body() != null ? response.body().string() : "no body";
                     throw new RagException.RetrievalException(
-                            "Rerank API failed: HTTP " + response.code() + " - " + errorBody);
+                            "Rerank API failed: HTTP " + response.code() + " - " + errorBody,
+                            isRetryableStatus(response.code()));
                 }
 
                 String responseBody = response.body().string();

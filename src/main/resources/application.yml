@@ -28,6 +28,7 @@ siliconflow:
   stream-max-tokens: 2048
   thinking-max-tokens: 8192
   embedding-batch-size: 32
+  retry-base-delay-ms: 1000
 
 # Milvus Configuration
 milvus:

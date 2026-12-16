@@ -17,4 +17,6 @@ public class SiliconFlowConfig {
     private int thinkingMaxTokens = 8192;
     /** 批量向量化时单次请求的最大文本条数 */
     private int embeddingBatchSize = 32;
+    /** 重试退避的起始间隔（毫秒），按 1x、2x、4x 递增 */
+    private long retryBaseDelayMs = 1000;
 }
