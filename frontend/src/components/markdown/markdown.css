@@ -275,10 +275,10 @@
 
 .ds-markdown-cite {
   position: relative;
-  top: -5px;
-  height: 14px;
-  padding: 0 4px;
-  min-width: 14px;
+  top: -4px;
+  height: 18px;
+  padding: 0 5px;
+  min-width: 18px;
   font-variant: tabular-nums;
   border-radius: 6px 6px 6px 0;
   box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l1);
@@ -287,7 +287,7 @@
   white-space: nowrap;
 
   background: var(--dsw-alias-markdown-placeholder);
-  font: 500 9px/14px var(--ds-font-family-code);
+  font: 500 11px/18px var(--ds-font-family-code);
   color: var(--dsw-alias-label-tertiary);
 
   display: inline-flex;
@@ -299,6 +299,12 @@
   cursor: pointer;
   + .ds-markdown-cite {
     margin-left: 0;
+  }
+  /* 扩大点击热区，便于在触屏上点中角标 */
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -8px -5px;
   }
 }
 

@@ -69,14 +69,18 @@ export const ReplyArea = memo(function ReplyArea({
   const [open, setOpen] = useState(true)
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
-  // 只根据实际收到的思考 / 工具步骤展示；后端暂不下发思考内容时保持干净的正文区
-  if (view.steps.length === 0) {
-    return null
-  }
   // 未记录请求开关时，按是否有思考内容显示标题。
   const thinking = message.thinking ?? view.steps.some((step) => step.type === 'thinking')
   const title = thinking ? getAreaTitle(view, streaming, Date.now(), hasResponse) : null
   const stopped = !streaming && !hasResponse
+  // 完成后检索来源统一由正文下方「参考资料」入口展示，避免同一计数出现两次
+  const displaySteps =
+    !streaming && hasResponse
+      ? view.steps.filter((step) => step.type !== 'search')
+      : view.steps
+  if (displaySteps.length === 0 && !title) {
+    return null
+  }
   return (
     <div className={styles.area}>
       {title ? (
@@ -90,14 +94,14 @@ export const ReplyArea = memo(function ReplyArea({
       ) : null}
       {open || !title ? (
         <div className={styles.steps}>
-          {view.steps.map((step, index) => (
+          {displaySteps.map((step, index) => (
             <StepItem
               key={stepKey(step, index)}
               step={step}
               message={message}
               sources={view.sources}
               streaming={streaming}
-              isLast={index === view.steps.length - 1}
+              isLast={index === displaySteps.length - 1}
             />
           ))}
         </div>

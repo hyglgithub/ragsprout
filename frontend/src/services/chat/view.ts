@@ -81,7 +81,13 @@ export type ReplyView = {
 
 export const getSiteName = (url: string) => {
   try {
-    return new URL(url).hostname.replace(/^www\./, '')
+    const parsed = new URL(url)
+    const path = parsed.pathname || ''
+    // 知识库文档的预览/引用地址属于本应用，不显示 localhost/域名，统一标注“知识库”
+    if (path.startsWith('/api/documents/') || path.startsWith('/knowledge/')) {
+      return translate('knowledgeBase')
+    }
+    return parsed.hostname.replace(/^www\./, '')
   } catch {
     return ''
   }
@@ -206,8 +212,11 @@ const joinTextBlocks = (
     markdown += trailing
   }
   // 同一文档的多个分段被连续引用时只保留一个角标
+  const deduped = markdown.replace(/(\[citation:(\d+)\])(?:[ \t]*\[citation:\2\])+/g, '$1')
+  // 中文标点紧跟角标时把角标移到标点之后，避免标点被单独挤到下一行
+  const relocated = deduped.replace(/((?:\[citation:\d+\])+)([。，、；：！？])/g, '$2$1')
   return {
-    markdown: markdown.replace(/(\[citation:(\d+)\])(?:[ \t]*\[citation:\2\])+/g, '$1'),
+    markdown: relocated,
     text,
   }
 }

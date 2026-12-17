@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import {
-  IconGlobeLanguageOutline14,
+  IconDataOutline16,
   IconPaperclipOutline16,
   IconSendOutline16,
   IconStopFill16,
@@ -222,7 +222,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
               aria-pressed={search}
               onClick={() => setSearch(!search)}
             >
-              <IconGlobeLanguageOutline14 />
+              <IconDataOutline16 />
               <span className={styles.toggleLabel}>{t('search')}</span>
             </button>
           </Tooltip>
