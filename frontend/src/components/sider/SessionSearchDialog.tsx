@@ -9,6 +9,7 @@ import { useTranslate } from '../../i18n/index.js'
 import { errorMessage } from '../../services/api/errors.js'
 import { searchSessionMessages } from '../../services/chat/db.js'
 import { selectSession, useChatStore } from '../../services/chat/store.js'
+import { useSettings } from '../../services/settings.js'
 import { Modal } from '../base/Modal.js'
 import { IconCloseOutline16, IconListOutline16, IconSearchOutline16 } from '../base/icons.js'
 import { highlightMatch } from '../base/highlight.js'
@@ -17,7 +18,32 @@ import dialogStyles from '../knowledge/SearchDialog.module.css'
 import { closeMobileSider } from './mobileSiderState.js'
 import { closeSessionSearch, useSessionSearch } from './sessionSearchState.js'
 
-type SessionHit = { sessionId: string; title: string; snippet: string }
+type SessionHit = { sessionId: string; title: string; snippet: string; meta: string }
+
+/** 把本地时间戳或后端 UTC 时间字符串格式化为 月-日 时:分，便于区分同名会话 */
+const formatDateTime = (raw: string | number | undefined, locale: string): string => {
+  if (raw === undefined || raw === '') {
+    return ''
+  }
+  let date: Date
+  if (typeof raw === 'number') {
+    date = new Date(raw)
+  } else {
+    const text = raw.includes('T') || /Z$|[+-]\d\d:?\d\d$/.test(raw)
+      ? raw
+      : `${raw.replace(' ', 'T')}Z`
+    date = new Date(text)
+  }
+  if (Number.isNaN(date.getTime())) {
+    return ''
+  }
+  return date.toLocaleString(locale === 'en-US' ? 'en-US' : 'zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
 
 /** 聊天模式搜索弹框：本地会话标题 + 后端消息内容匹配，点击切换会话 */
 export const SessionSearchDialog = () => {
@@ -30,6 +56,7 @@ export const SessionSearchDialog = () => {
 
 const SessionSearchDialogContent = () => {
   const t = useTranslate()
+  const locale = useSettings((state) => state.locale)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SessionHit[] | null>(null)
   const [loading, setLoading] = useState(false)
@@ -62,6 +89,7 @@ const SessionSearchDialogContent = () => {
           sessionId: session.id,
           title: session.title || untitled,
           snippet: '',
+          meta: formatDateTime(session.updatedAt ?? session.createdAt, locale),
         }))
       try {
         const server = await searchSessionMessages(trimmed, controller.signal)
@@ -74,6 +102,7 @@ const SessionSearchDialogContent = () => {
             sessionId: hit.sessionId,
             title: hit.title || untitled,
             snippet: hit.matchedPreview,
+            meta: formatDateTime(hit.createdAt, locale),
           }))
         setResults([...titleHits, ...contentHits])
         setActiveIndex(0)
@@ -95,7 +124,7 @@ const SessionSearchDialogContent = () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [query, t])
+  }, [query, t, locale])
 
   const choose = (item: SessionHit | undefined) => {
     if (!item) {
@@ -182,6 +211,7 @@ const SessionSearchDialogContent = () => {
                   <span className={dialogStyles.resultTitleText}>
                     {highlightMatch(item.title, query, dialogStyles.mark)}
                   </span>
+                  {item.meta ? <span className={dialogStyles.resultMeta}>{item.meta}</span> : null}
                 </span>
                 {item.snippet ? (
                   <span className={dialogStyles.resultSnippet}>

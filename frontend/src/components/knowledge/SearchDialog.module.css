@@ -151,6 +151,16 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.resultMeta {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .resultTag {
   flex: 0 0 auto;
   padding: 0 6px;

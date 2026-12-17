@@ -52,6 +52,7 @@ export const SessionItem = memo(function SessionItem({
   return (
     <div
       className={clsx(itemStyles.item, active && itemStyles.itemActive)}
+      title={new Date(session.updatedAt ?? session.createdAt).toLocaleString()}
       onClick={() => {
         closeKnowledge()
         selectSession(session.id)

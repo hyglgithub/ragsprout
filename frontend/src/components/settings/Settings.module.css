@@ -504,7 +504,7 @@
 .statusSection {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .statusToolbar {
@@ -543,14 +543,14 @@
 .statusList {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .statusRow {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 10px 14px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 12px;
 }

@@ -2,8 +2,10 @@ import { useEffect, useRef } from 'react'
 import { fileViewerCoreRendererRegistry } from '@file-viewer/core'
 import { mountViewer, type ViewerController } from '@file-viewer/core/browser'
 import { useTheme } from '../../app/theme.js'
+import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
 import { fetchKnowledgeFile, type KnowledgeDoc } from '../../services/api/knowledge.js'
+import { useSettings } from '../../services/settings.js'
 import { showToast } from '../base/toastState.js'
 import styles from './DocumentViewer.module.css'
 
@@ -50,20 +52,20 @@ const SHELL_STYLE = `
   --file-viewer-muted: var(--dsw-alias-label-tertiary);
 }
 .file-viewer-web-shell.litedocs-shell[data-viewer-theme='dark'] {
-  --file-viewer-toolbar-bg: rgba(15, 23, 42, 0.92);
-  --file-viewer-toolbar-border: rgba(148, 163, 184, 0.18);
-  --file-viewer-toolbar-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
-  --file-viewer-group-bg: rgba(148, 163, 184, 0.1);
-  --file-viewer-group-border: rgba(148, 163, 184, 0.16);
-  --file-viewer-button-color: #d7dee8;
-  --file-viewer-button-hover-bg: rgba(86, 134, 254, 0.2);
-  --file-viewer-button-hover-color: #9db8ff;
-  --file-viewer-button-disabled-color: #64748b;
-  --file-viewer-input-bg: rgba(15, 23, 42, 0.78);
-  --file-viewer-input-color: #f8fafc;
-  --file-viewer-focus-ring: rgba(86, 134, 254, 0.36);
-  --file-viewer-border: rgba(148, 163, 184, 0.18);
-  --file-viewer-muted: #cbd5e1;
+  --file-viewer-toolbar-bg: rgba(33, 33, 36, 0.96);
+  --file-viewer-toolbar-border: rgba(255, 255, 255, 0.1);
+  --file-viewer-toolbar-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --file-viewer-group-bg: rgba(255, 255, 255, 0.08);
+  --file-viewer-group-border: rgba(255, 255, 255, 0.08);
+  --file-viewer-button-color: #c9ccd1;
+  --file-viewer-button-hover-bg: rgba(255, 255, 255, 0.14);
+  --file-viewer-button-hover-color: #ffffff;
+  --file-viewer-button-disabled-color: #6b6f76;
+  --file-viewer-input-bg: rgba(33, 33, 36, 0.88);
+  --file-viewer-input-color: #f2f3f5;
+  --file-viewer-focus-ring: rgba(255, 255, 255, 0.25);
+  --file-viewer-border: rgba(255, 255, 255, 0.12);
+  --file-viewer-muted: #a1a4aa;
 }
 .file-viewer-web-shell.litedocs-shell .file-viewer-web-toolbar button,
 .file-viewer-web-shell.litedocs-shell .file-viewer-web-toolbar .file-viewer-web-zoom-meter {
@@ -103,8 +105,11 @@ const styleViewerShell = (container: HTMLElement) => {
 export const DocumentViewer = ({ doc }: { doc: KnowledgeDoc }) => {
   const t = useTranslate()
   const theme = useTheme()
+  const locale = useSettings((state) => state.locale)
+  const isMobile = useIsMobile()
   const containerRef = useRef<HTMLDivElement>(null)
   const { id, name } = doc
+  const isPdf = /\.pdf$/i.test(name)
 
   useEffect(() => {
     const container = containerRef.current
@@ -143,7 +148,16 @@ export const DocumentViewer = ({ doc }: { doc: KnowledgeDoc }) => {
             options: {
               theme,
               styleIsolation: 'shadow',
-              toolbar: true,
+              locale: locale === 'en-US' ? 'en-US' : 'zh-CN',
+              // PDF 自带页面导航/缩放工具条：关闭外层浮动工具条并默认收起页面导航，避免双工具条遮挡正文
+              toolbar: isPdf
+                ? false
+                : {
+                    position: 'top',
+                    theme: false,
+                    ...(isMobile ? { print: false, exportHtml: false } : {}),
+                  },
+              ...(isPdf ? { pdf: { navigation: true, defaultNavigationVisible: false } } : {}),
               search: { enabled: true },
             },
             onStateChange: (state) => {
@@ -174,7 +188,7 @@ export const DocumentViewer = ({ doc }: { doc: KnowledgeDoc }) => {
       controller = null
       container.innerHTML = ''
     }
-  }, [id, name, theme, t])
+  }, [id, name, theme, t, locale, isMobile, isPdf])
 
   return (
     <div className={styles.root}>

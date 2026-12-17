@@ -54,3 +54,16 @@
 .primary {
   color: var(--dsw-alias-label-primary);
 }
+
+/* 触屏设备扩大点击热区（视觉尺寸不变），减少相邻按钮误触 */
+@media (pointer: coarse) {
+  .button {
+    position: relative;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -5px;
+    }
+  }
+}

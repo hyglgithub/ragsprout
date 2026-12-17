@@ -259,6 +259,7 @@ export type SessionSearchHit = {
   sessionId: string
   title: string
   matchedPreview: string
+  createdAt: string
 }
 
 /** 搜索聊天记录（后端按消息内容匹配） */
@@ -267,16 +268,25 @@ export const searchSessionMessages = async (
   signal?: AbortSignal
 ): Promise<SessionSearchHit[]> => {
   const data = await apiFetch<{
-    sessions?: { sessionId?: string; title?: string | null; matchedPreview?: string | null }[]
+    sessions?: {
+      sessionId?: string
+      title?: string | null
+      matchedPreview?: string | null
+      createdAt?: string | null
+    }[]
   }>(`/api/rag/sessions/search?q=${encodeURIComponent(query)}`, { signal })
   return (data.sessions ?? [])
-    .filter((row): row is { sessionId: string; title?: string | null; matchedPreview?: string | null } =>
-      typeof row.sessionId === 'string'
-    )
+    .filter((row): row is {
+      sessionId: string
+      title?: string | null
+      matchedPreview?: string | null
+      createdAt?: string | null
+    } => typeof row.sessionId === 'string')
     .map((row) => ({
       sessionId: row.sessionId,
       title: row.title ?? '',
       matchedPreview: row.matchedPreview ?? '',
+      createdAt: row.createdAt ?? '',
     }))
 }
 

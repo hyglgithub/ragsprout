@@ -157,9 +157,22 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 280px;
+  max-height: 300px;
   margin: 0 -8px;
+  padding-right: 4px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dsw-alias-border-l2) transparent;
+}
+
+.actionLocations::-webkit-scrollbar {
+  width: 6px;
+}
+
+.actionLocations::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--dsw-alias-border-l2);
 }
 
 .actionLocation {
