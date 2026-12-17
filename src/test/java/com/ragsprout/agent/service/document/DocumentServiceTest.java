@@ -27,6 +27,18 @@ class DocumentServiceTest {
     }
 
     @Test
+    void testParseGbkTextFile() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "旧笔记.txt", "text/plain", "中文笔记内容".getBytes(java.nio.charset.Charset.forName("GBK")));
+
+        ParseResult result = documentService.parseFile(file);
+
+        assertTrue(result.isSuccess());
+        assertEquals("中文笔记内容", result.getContent());
+        assertEquals("text/plain", result.getMimeType());
+    }
+
+    @Test
     void testChunkText() {
         String text = "First sentence. Second sentence. Third sentence. Fourth sentence.";
         List<Chunk> chunks = chunkService.chunkText(text, 30, 5, "test.txt");

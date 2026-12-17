@@ -217,9 +217,35 @@ public class TextUtil {
         if (effectivePrefix.length() > chunkSize / 2) {
             effectivePrefix = effectivePrefix.substring(0, Math.max(0, chunkSize / 2));
         }
+        // 正文中的 Markdown 表格按行拆分并重复表头，普通段落仍按递归分隔符拆分
+        String[] lines = body.split("\n", -1);
+        StringBuilder textBuffer = new StringBuilder();
+        int i = 0;
+        while (i < lines.length) {
+            int tableEnd = findTableEnd(lines, i);
+            if (tableEnd > i) {
+                flushTextPart(effectivePrefix, textBuffer, chunkSize, overlap, chunks);
+                addTableChunks(effectivePrefix,
+                        java.util.Arrays.asList(lines).subList(i, tableEnd), chunkSize, chunks);
+                i = tableEnd;
+            } else {
+                textBuffer.append(lines[i]).append("\n");
+                i++;
+            }
+        }
+        flushTextPart(effectivePrefix, textBuffer, chunkSize, overlap, chunks);
+    }
+
+    private static void flushTextPart(String effectivePrefix, StringBuilder buffer, int chunkSize,
+                                      int overlap, List<String> chunks) {
+        String text = buffer.toString().trim();
+        buffer.setLength(0);
+        if (text.isEmpty()) {
+            return;
+        }
         int budget = Math.max(32, chunkSize - effectivePrefix.length());
         int partOverlap = Math.min(overlap, budget / 4);
-        List<String> parts = recursiveChunk(body, budget, partOverlap);
+        List<String> parts = recursiveChunk(text, budget, partOverlap);
         for (String part : parts) {
             String piece = (effectivePrefix + part).trim();
             if (piece.length() > chunkSize) {
@@ -228,6 +254,84 @@ public class TextUtil {
             if (!piece.isEmpty()) {
                 chunks.add(piece);
             }
+        }
+    }
+
+    /** 从 start 开始若是一张 Markdown 表格（表头 + 分隔行 + 数据行），返回表格结束后的行下标，否则返回 start */
+    private static int findTableEnd(String[] lines, int start) {
+        String header = lines[start].trim();
+        if (!header.contains("|") || start + 1 >= lines.length || !isTableSeparator(lines[start + 1])) {
+            return start;
+        }
+        int end = start + 2;
+        while (end < lines.length && lines[end].trim().contains("|")) {
+            end++;
+        }
+        return end;
+    }
+
+    private static boolean isTableSeparator(String line) {
+        String trimmed = line.trim();
+        if (trimmed.length() < 3 || !trimmed.contains("|") || !trimmed.contains("-")) {
+            return false;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c != '|' && c != ':' && c != '-' && c != ' ' && c != '\t') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 拆分 Markdown 表格：每个片段都带标题前缀、表头和分隔行，数据行保持完整；
+     * 单行超长时才把该行按预算拆成多个带表头的片段。
+     */
+    private static void addTableChunks(String prefix, List<String> tableLines, int chunkSize,
+                                       List<String> chunks) {
+        String headerBlock = prefix + tableLines.get(0).trim() + "\n" + tableLines.get(1).trim();
+        int headerLen = headerBlock.length();
+        if (headerLen > chunkSize - 16) {
+            // 表头本身超长，退化为普通文本拆分
+            flushTextPart(prefix, new StringBuilder(String.join("\n", tableLines)), chunkSize, 0, chunks);
+            return;
+        }
+        StringBuilder current = new StringBuilder(headerBlock);
+        boolean hasRows = false;
+        for (int r = 2; r < tableLines.size(); r++) {
+            String row = tableLines.get(r).trim();
+            if (row.isEmpty()) {
+                continue;
+            }
+            if (current.length() + 1 + row.length() <= chunkSize) {
+                current.append("\n").append(row);
+                hasRows = true;
+                continue;
+            }
+            if (hasRows) {
+                chunks.add(current.toString().trim());
+                current = new StringBuilder(headerBlock);
+                hasRows = false;
+            }
+            if (headerLen + 1 + row.length() <= chunkSize) {
+                current.append("\n").append(row);
+                hasRows = true;
+            } else {
+                int budget = Math.max(16, chunkSize - headerLen - 1);
+                String remainder = row;
+                while (!remainder.isEmpty()) {
+                    int cut = Math.min(budget, remainder.length());
+                    if (cut < remainder.length() && Character.isHighSurrogate(remainder.charAt(cut - 1))) {
+                        cut--;
+                    }
+                    chunks.add((headerBlock + "\n" + remainder.substring(0, cut)).trim());
+                    remainder = remainder.substring(cut);
+                }
+            }
+        }
+        if (hasRows) {
+            chunks.add(current.toString().trim());
         }
     }
 

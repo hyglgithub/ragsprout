@@ -31,6 +31,7 @@ public class DocumentServiceImpl implements DocumentService {
 
     private final Tika tika = new Tika();
     private final Parser parser = new AutoDetectParser();
+    private final StructuredDocumentParser structuredParser = new StructuredDocumentParser();
 
     @Override
     public ParseResult parseFile(MultipartFile file) {
@@ -52,6 +53,11 @@ public class DocumentServiceImpl implements DocumentService {
         }
 
         log.info("Parsing file: {}, size: {} bytes", fileName, content.length);
+
+        ParseResult structured = structuredParser.parse(fileName, content);
+        if (structured != null) {
+            return structured;
+        }
 
         try {
             String mimeType = "unknown";

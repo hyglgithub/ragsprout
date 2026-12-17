@@ -122,6 +122,78 @@ class TextUtilTest {
     }
 
     @Test
+    void markdownChunkSplitsLongTableWithRepeatedHeaderAndRowsIntact() {
+        StringBuilder sb = new StringBuilder("# 销售报表\n\n## 2025 明细\n\n| 月份 | 产品 | 销售额 |\n| --- | --- | --- |\n");
+        for (int i = 1; i <= 60; i++) {
+            sb.append("| ").append(i).append("月 | 产品").append(i % 5).append(" | ").append(1000 + i).append(" |\n");
+        }
+
+        List<String> chunks = TextUtil.markdownChunk(sb.toString(), 260, 0);
+
+        assertTrue(chunks.size() > 3, "long table must split into several chunks");
+        for (String chunk : chunks) {
+            assertTrue(chunk.length() <= 260, "chunk exceeds chunkSize: " + chunk.length());
+            assertTrue(chunk.contains("# 销售报表"), "chunk keeps parent heading: " + chunk);
+            assertTrue(chunk.contains("## 2025 明细"), "chunk keeps section heading: " + chunk);
+            assertTrue(chunk.contains("| 月份 | 产品 | 销售额 |"), "chunk repeats table header: " + chunk);
+            assertTrue(chunk.contains("| --- | --- | --- |"), "chunk repeats table separator: " + chunk);
+        }
+        String joined = String.join("\n", chunks);
+        for (int i = 1; i <= 60; i++) {
+            String row = "| " + i + "月 | 产品" + (i % 5) + " | " + (1000 + i) + " |";
+            assertEquals(1, countOccurrences(joined, row), "row must appear exactly once: " + row);
+        }
+    }
+
+    @Test
+    void markdownChunkSplitsOversizedTableRowWithoutLosingContent() {
+        String bigCell = "字".repeat(160);
+        String md = "# T\n\n| 列A | 列B |\n| --- | --- |\n| " + bigCell + " | x |\n| short | y |\n";
+
+        List<String> chunks = TextUtil.markdownChunk(md, 120, 0);
+
+        assertTrue(chunks.size() >= 2);
+        int preserved = 0;
+        for (String chunk : chunks) {
+            assertTrue(chunk.length() <= 120, "chunk exceeds chunkSize: " + chunk.length() + " -> " + chunk);
+            preserved += countOccurrences(chunk, "字");
+        }
+        assertEquals(160, preserved, "oversized row content must be preserved");
+        String shortRowChunk = chunks.stream().filter(c -> c.contains("short")).findFirst().orElseThrow();
+        assertTrue(shortRowChunk.contains("| 列A | 列B |"));
+        assertTrue(shortRowChunk.contains("| --- | --- |"));
+    }
+
+    @Test
+    void markdownChunkKeepsParagraphsAndTablesTogether() {
+        StringBuilder sb = new StringBuilder("## 说明\n\n这是表格前的说明文字。\n\n| 键 | 值 |\n| --- | --- |\n");
+        for (int i = 1; i <= 30; i++) {
+            sb.append("| key").append(i).append(" | value").append(i).append(" |\n");
+        }
+        sb.append("\n表格后的总结段落。\n");
+
+        List<String> chunks = TextUtil.markdownChunk(sb.toString(), 220, 0);
+
+        String joined = String.join("\n---\n", chunks);
+        assertTrue(joined.contains("这是表格前的说明文字。"));
+        assertTrue(joined.contains("表格后的总结段落。"));
+        assertTrue(joined.contains("| key30 | value30 |"));
+        for (String chunk : chunks) {
+            assertTrue(chunk.length() <= 220, "chunk exceeds chunkSize: " + chunk.length());
+        }
+    }
+
+    private static int countOccurrences(String haystack, String needle) {
+        int count = 0;
+        int index = 0;
+        while ((index = haystack.indexOf(needle, index)) >= 0) {
+            count++;
+            index += needle.length();
+        }
+        return count;
+    }
+
+    @Test
     void markdownChunkIgnoresHeadingsInsideFencedCodeBlocks() {
         String code = "```bash\n# 1. Clone repo\n# 2. Run app\n" + "x".repeat(600) + "\n```";
         String md = "# Title\n\n" + code + "\n\n## After\n\nAfter text.";
