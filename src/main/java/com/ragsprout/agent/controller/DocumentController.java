@@ -7,6 +7,7 @@ import com.ragsprout.agent.model.ParseResult;
 import com.ragsprout.agent.repository.DocumentRepository;
 import com.ragsprout.agent.service.document.ChunkService;
 import com.ragsprout.agent.service.document.DocumentService;
+import com.ragsprout.agent.service.document.DocumentTitleService;
 import com.ragsprout.agent.service.document.FileStorageService;
 import com.ragsprout.agent.service.embedding.EmbeddingService;
 import com.ragsprout.agent.service.knowledge.KnowledgeSearchService;
@@ -127,12 +128,28 @@ public class DocumentController {
         boolean indexed = false;
         int chunkCount = 0;
         String warning = null;
+        String originalName = fileName;
+        String effectiveName = fileName;
+        boolean autoRenamed = false;
         List<Map<String, Object>> rows = new ArrayList<>();
         ParseResult parseResult = documentService.parseFile(file);
         if (!parseResult.isSuccess()) {
             warning = "已保存原文件，但未能解析文档内容，暂不参与知识库检索";
             log.info("Document {} not indexed: {}", fileName, parseResult.getErrorMessage());
         } else {
+            // 默认/无意义文件名：用解析出的标题（Word 标题、工作表名、图片识别标题、Markdown 首标题）自动命名
+            String suggestedTitle = parseResult.getMetadata() != null
+                    ? parseResult.getMetadata().get("suggestedTitle") : null;
+            if (suggestedTitle == null && parseResult.getMimeType() != null
+                    && parseResult.getMimeType().startsWith("text/markdown")) {
+                suggestedTitle = DocumentTitleService.extractHeading(parseResult.getContent());
+            }
+            String resolvedName = DocumentTitleService.resolveName(fileName, suggestedTitle);
+            if (resolvedName != null && !resolvedName.equals(fileName)) {
+                effectiveName = resolvedName;
+                autoRenamed = true;
+                log.info("Auto-renamed document {} -> {}", originalName, effectiveName);
+            }
             List<Chunk> chunks = chunkService.chunkText(
                     parseResult.getContent(),
                     ragConfig.getChunkSize(),
@@ -153,7 +170,7 @@ public class DocumentController {
                     row.put("chunk_text", chunk.getContent());
                     row.put("text_dense", embeddings.get(i));
                     row.put("doc_id", docId);
-                    row.put("source", com.ragsprout.agent.util.TextUtil.truncateUtf8(fileName, MAX_NAME_BYTES));
+                    row.put("source", com.ragsprout.agent.util.TextUtil.truncateUtf8(effectiveName, MAX_NAME_BYTES));
                     row.put("source_url", sourceUrl);
                     rows.add(row);
                 }
@@ -174,19 +191,23 @@ public class DocumentController {
                 documentRepository.saveChunkOrder(docId, sortedChunkIds(docId));
             }
             int sortOrder = knowledgeService.nextTopSortOrder(targetFolderId);
-            documentRepository.save(docId, fileName, source, chunkCount, fileHash, filePath, targetFolderId, sortOrder);
+            documentRepository.save(docId, effectiveName, source, chunkCount, fileHash, filePath, targetFolderId, sortOrder);
 
-            log.info("Document uploaded: {} ({} chunks, indexed={})", fileName, chunkCount, indexed);
+            log.info("Document uploaded: {} ({} chunks, indexed={})", effectiveName, chunkCount, indexed);
 
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("id", docId);
-            result.put("name", fileName);
+            result.put("name", effectiveName);
             result.put("source", source);
             result.put("uploadTime", java.time.LocalDateTime.now().toString());
             result.put("chunkCount", chunkCount);
             result.put("folderId", targetFolderId);
             result.put("sortOrder", sortOrder);
             result.put("indexed", indexed);
+            if (autoRenamed) {
+                result.put("originalName", originalName);
+                result.put("autoRenamed", true);
+            }
             if (warning != null) {
                 result.put("warning", warning);
             }

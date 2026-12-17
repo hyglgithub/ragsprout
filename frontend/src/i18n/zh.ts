@@ -278,6 +278,7 @@ export const zh = {
   knowledgeUploadTooLarge: '已跳过超过 100MB 的文件：{names}',
   knowledgeUploadNotIndexed: '已保存原文件，但未能解析文本，不参与知识库检索',
   knowledgeUploadDuplicate: '文件已存在，已定位到原文档',
+  knowledgeUploadAutoRenamed: '已自动命名为「{name}」并保存',
   knowledgeReindex: '重新索引',
   knowledgeReindexing: '正在重新索引…',
   knowledgeNotIndexed: '未索引',

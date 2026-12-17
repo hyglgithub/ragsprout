@@ -17,10 +17,6 @@ import { closeKnowledge } from './knowledgeViewState.js'
 import { findDoc } from './tree.js'
 import styles from './KnowledgePage.module.css'
 
-/** 图片文档无法解析文本，不展示切片管理入口 */
-const IMAGE_FILE_PATTERN = /\.(png|jpe?g|gif|webp|svg|bmp|avif|ico|tiff?)$/i
-const isImageDocName = (name: string) => IMAGE_FILE_PATTERN.test(name)
-
 /**
  * 知识库主内容区（目录树位于共享侧边栏）：右侧多格式文件查看器，
  * 以及上传 / 移动 / 复制 / 搜索 / 删除确认弹框。
@@ -96,23 +92,19 @@ export const KnowledgePage = () => {
                     {activeDoc.name}
                   </span>
                   <span className={styles.docSub}>
-                    {isImageDocName(activeDoc.name)
-                      ? activeDoc.uploadTime ?? ''
-                      : t('knowledgeChunkCount', { count: activeDoc.chunkCount }) +
-                        (activeDoc.uploadTime ? ` · ${activeDoc.uploadTime}` : '')}
+                    {t('knowledgeChunkCount', { count: activeDoc.chunkCount })}
+                    {activeDoc.uploadTime ? ` · ${activeDoc.uploadTime}` : ''}
                   </span>
                 </div>
-                {!isImageDocName(activeDoc.name) ? (
-                  <Button
-                    variant="outlined"
-                    size="s"
-                    className={styles.docAction}
-                    onClick={() => openChunkManager(activeDoc)}
-                  >
-                    <IconLayers16 />
-                    {t('manageChunks')}
-                  </Button>
-                ) : null}
+                <Button
+                  variant="outlined"
+                  size="s"
+                  className={styles.docAction}
+                  onClick={() => openChunkManager(activeDoc)}
+                >
+                  <IconLayers16 />
+                  {t('manageChunks')}
+                </Button>
               </div>
               <DocumentViewer doc={activeDoc} />
             </>

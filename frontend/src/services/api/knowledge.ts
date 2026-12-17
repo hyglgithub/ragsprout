@@ -35,6 +35,9 @@ export type UploadResult = KnowledgeDoc & {
   indexed: boolean
   warning?: string
   duplicate?: boolean
+  /** 默认文件名（IMG_xxx、新建文档等）被自动替换为解析出的标题 */
+  autoRenamed?: boolean
+  originalName?: string
 }
 
 export type DeleteFolderResult = {

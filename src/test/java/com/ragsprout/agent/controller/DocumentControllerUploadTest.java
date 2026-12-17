@@ -13,6 +13,7 @@ import com.ragsprout.agent.service.knowledge.KnowledgeSearchService;
 import com.ragsprout.agent.service.knowledge.KnowledgeService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
@@ -160,6 +161,64 @@ class DocumentControllerUploadTest {
         verify(documentRepository, never()).save(anyString(), anyString(), anyString(), anyInt(),
                 anyString(), anyString(), any(), anyInt());
         verify(fileStorageService, never()).store(anyString(), anyString(), any());
+    }
+
+    @Test
+    void autoRenamesGenericUploadUsingParsedSuggestedTitle() {
+        String originalName = "新建 Microsoft Excel 工作表.xlsx";
+        MultipartFile file = new MockMultipartFile("file", originalName,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "xlsx-bytes".getBytes(StandardCharsets.UTF_8));
+        when(documentRepository.findByHash(anyString())).thenReturn(null);
+        when(documentService.parseFile(file)).thenReturn(ParseResult.success(
+                "text/markdown",
+                "# 新建 Microsoft Excel 工作表.xlsx\n\n## 销售明细\n\n| 月份 | 销售额 |\n| --- | --- |\n| 1月 | 12000 |",
+                Map.of("suggestedTitle", "销售明细")));
+        Chunk chunk = new Chunk();
+        chunk.setContent("销售明细");
+        when(chunkService.chunkText(anyString(), anyInt(), anyInt(), anyString(), anyString()))
+                .thenReturn(List.of(chunk));
+        when(embeddingService.embedBatch(anyList())).thenReturn(List.of(new double[]{0.1}));
+        when(fileStorageService.store(anyString(), eq(originalName), any(byte[].class)))
+                .thenReturn("2026/12/18/doc.xlsx");
+        when(knowledgeService.nextTopSortOrder(isNull())).thenReturn(0);
+
+        ResponseEntity<Map<String, Object>> response = controller.uploadDocument(file, null, null);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("销售明细.xlsx", response.getBody().get("name"));
+        assertEquals(originalName, response.getBody().get("originalName"));
+        assertEquals(true, response.getBody().get("autoRenamed"));
+        verify(documentRepository).save(anyString(), eq("销售明细.xlsx"), eq("用户上传"), eq(1),
+                anyString(), eq("2026/12/18/doc.xlsx"), isNull(), anyInt());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Map<String, Object>>> rowsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(milvusClient).insert(rowsCaptor.capture());
+        assertEquals("销售明细.xlsx", rowsCaptor.getValue().get(0).get("source"));
+    }
+
+    @Test
+    void autoRenamesGenericMarkdownUsingFirstHeading() {
+        String originalName = "未命名.md";
+        MultipartFile file = new MockMultipartFile("file", originalName, "text/markdown",
+                "# 读书笔记\n正文".getBytes(StandardCharsets.UTF_8));
+        when(documentRepository.findByHash(anyString())).thenReturn(null);
+        when(documentService.parseFile(file)).thenReturn(ParseResult.success(
+                "text/markdown", "```bash\n# fake\n```\n\n# 读书笔记\n正文", Map.of()));
+        Chunk chunk = new Chunk();
+        chunk.setContent("读书笔记");
+        when(chunkService.chunkText(anyString(), anyInt(), anyInt(), anyString(), anyString()))
+                .thenReturn(List.of(chunk));
+        when(embeddingService.embedBatch(anyList())).thenReturn(List.of(new double[]{0.1}));
+        when(fileStorageService.store(anyString(), eq(originalName), any(byte[].class)))
+                .thenReturn("2026/12/18/doc.md");
+        when(knowledgeService.nextTopSortOrder(isNull())).thenReturn(0);
+
+        ResponseEntity<Map<String, Object>> response = controller.uploadDocument(file, null, null);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("读书笔记.md", response.getBody().get("name"));
+        assertEquals(true, response.getBody().get("autoRenamed"));
     }
 
     @Test

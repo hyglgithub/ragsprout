@@ -289,6 +289,7 @@ export const en = {
   knowledgeUploadTooLarge: 'Skipped files larger than 100MB: {names}',
   knowledgeUploadNotIndexed: 'Original file saved, but no text could be extracted for search',
   knowledgeUploadDuplicate: 'File already exists — opened the existing document',
+  knowledgeUploadAutoRenamed: 'Saved and auto-named "{name}"',
   knowledgeReindex: 'Re-index',
   knowledgeReindexing: 'Re-indexing…',
   knowledgeNotIndexed: 'Not indexed',

@@ -261,6 +261,8 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => {
             showToast(translate('knowledgeUploadNotIndexed'))
           } else if (first.duplicate) {
             showToast(translate('knowledgeUploadDuplicate'))
+          } else if (first.autoRenamed) {
+            showToast(translate('knowledgeUploadAutoRenamed', { name: first.name }))
           } else {
             showToast(translate('uploadSuccess'))
           }

@@ -45,10 +45,6 @@ const splitDocName = (name: string): { base: string; ext: string } => {
   return dot > 0 ? { base: name.slice(0, dot), ext: name.slice(dot) } : { base: name, ext: '' }
 }
 
-/** 图片文件无法被解析成文本，不应标记为“未索引”或提供重新索引 */
-const IMAGE_DOC_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'tif', 'tiff'])
-const isImageDoc = (doc: KnowledgeDoc) => IMAGE_DOC_EXTS.has(splitDocName(doc.name).ext.replace('.', '').toLowerCase())
-
 export type KnowledgeSidebarProps = {
   tree: KnowledgeTree
   activeDocId: string | null
@@ -534,7 +530,7 @@ export const KnowledgeSidebar = ({
           <span className={styles.nodeLabel} title={doc.name}>
             {doc.name}
           </span>
-          {doc.chunkCount === 0 && !isImageDoc(doc) ? (
+          {doc.chunkCount === 0 ? (
             <span className={styles.unindexedBadge} title={t('knowledgeNotIndexedHint')}>
               {t('knowledgeNotIndexed')}
             </span>
@@ -753,7 +749,7 @@ export const KnowledgeSidebar = ({
             </span>
             {t('knowledgeRename')}
           </button>
-          {menuDoc && !isImageDoc(menuDoc) ? (
+          {menuDoc ? (
             <button
               type="button"
               role="menuitem"
