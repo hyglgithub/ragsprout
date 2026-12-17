@@ -22,6 +22,10 @@ public class RagController {
     @Operation(summary = "Execute a RAG query",
             description = "Submit a question and get an answer with citations. Supports multi-turn conversation via sessionId.")
     public ResponseEntity<RagResponse> query(@RequestBody QueryRequest request) {
+        if (request.getQuestion() == null || request.getQuestion().isBlank()) {
+            throw new com.ragsprout.agent.exception.RagException(
+                    "INVALID_QUESTION", "问题不能为空");
+        }
         RagResponse response = ragPipeline.execute(
                 request.getQuestion(), request.getSessionId());
         return ResponseEntity.ok(response);

@@ -48,6 +48,24 @@ class RagControllerTest {
     }
 
     @Test
+    void blankQuestionReturns400() throws Exception {
+        mockMvc.perform(post("/api/rag/query")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_QUESTION"));
+
+        mockMvc.perform(post("/api/rag/query")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_QUESTION"));
+
+        org.mockito.Mockito.verify(ragPipeline, org.mockito.Mockito.never())
+                .execute(anyString(), any());
+    }
+
+    @Test
     void testQueryEndpointWithSessionId() throws Exception {
         RagResponse mockResponse = new RagResponse();
         mockResponse.setAnswer("Test answer");

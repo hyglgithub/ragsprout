@@ -96,15 +96,25 @@ public class SessionController {
         return ResponseEntity.ok(Map.of("sessions", sessions));
     }
 
+    private static final int MAX_TITLE_LENGTH = 200;
+
     @PutMapping("/{sessionId}")
     @Operation(summary = "Rename a session")
     public ResponseEntity<Map<String, String>> renameSession(
             @PathVariable String sessionId,
             @RequestBody RenameRequest request) {
+        if (!sessionRepository.sessionExists(sessionId)) {
+            throw new com.ragsprout.agent.exception.RagException(
+                    "SESSION_NOT_FOUND", "会话不存在：" + sessionId);
+        }
         if (request.getTitle() == null || request.getTitle().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "title is required"));
         }
-        sessionRepository.updateTitle(sessionId, request.getTitle().trim());
+        String title = request.getTitle().trim();
+        if (title.length() > MAX_TITLE_LENGTH) {
+            return ResponseEntity.badRequest().body(Map.of("error", "title too long"));
+        }
+        sessionRepository.updateTitle(sessionId, title);
         return ResponseEntity.ok(Map.of("status", "ok"));
     }
 
