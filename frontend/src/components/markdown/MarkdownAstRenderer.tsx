@@ -138,7 +138,7 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
     case 'text':
       return <TextContent>{node.value}</TextContent>
     case 'citation':
-      return <CitationLink source={node.source} />
+      return <CitationLink source={node.source} trailing={node.trailing} />
     default:
       // 删除线、脚注、引用式链接已在解析时换成文本
       return null

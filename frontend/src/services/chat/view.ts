@@ -213,10 +213,9 @@ const joinTextBlocks = (
   }
   // 同一文档的多个分段被连续引用时只保留一个角标
   const deduped = markdown.replace(/(\[citation:(\d+)\])(?:[ \t]*\[citation:\2\])+/g, '$1')
-  // 引用角标保留在句末标点之前（GB/T 7714 习惯），用 word joiner 防止标点被单独挤到下一行
-  const bound = deduped.replace(/(\[citation:\d+\])([。，、；：！？])/g, '$1⁠$2')
+  // 引用角标保留在句末标点之前（GB/T 7714 习惯）；标点由解析器并入角标的 nowrap 容器
   return {
-    markdown: bound,
+    markdown: deduped,
     text,
   }
 }

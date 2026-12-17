@@ -16,9 +16,10 @@ import styles from './SearchDialog.module.css'
 const cleanSnippet = (text: string) =>
   text
     .replace(/#{1,6}\s+/g, '')
-    .replace(/^[>\-*+]\s+/gm, '')
-    .replace(/^[-:| ]{3,}$/gm, ' ')
-    .replace(/[`*_~|]/g, '')
+    .replace(/\|/g, ' ')
+    .replace(/-{4,}/g, ' ')
+    .replace(/(^|\s)[-*+]\s+/gm, '$1')
+    .replace(/[`*_~]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
 

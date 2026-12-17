@@ -273,6 +273,15 @@
   font-family: var(--ds-font-family-code);
 }
 
+/* 角标与紧跟的中文标点放在同一个 nowrap 容器内，避免标点被单独折到下一行 */
+.ds-markdown-cite-wrap {
+  white-space: nowrap;
+}
+
+.ds-markdown-cite-wrap .ds-markdown-cite {
+  margin-right: 0;
+}
+
 .ds-markdown-cite {
   position: relative;
   top: -4px;

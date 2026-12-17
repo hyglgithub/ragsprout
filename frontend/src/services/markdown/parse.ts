@@ -11,6 +11,8 @@ import type { Source } from '../chat/view.js'
 export interface CitationNode extends MdAstNode {
   type: 'citation'
   source: Source
+  /** 紧跟角标的中文标点，和角标一起渲染在 nowrap 容器里，避免标点被挤到下一行 */
+  trailing?: string
 }
 
 declare module 'mdast' {
@@ -48,10 +50,13 @@ export function toMdAst(
     findAndReplace(
       ast,
       [
-        /\[citation:(\d+)\]/g,
-        (_: string, index: string): CitationNode | '' => {
+        /\[citation:(\d+)\]([。，、；：！？]?)/g,
+        (_: string, index: string, punctuation?: string): CitationNode | string => {
           const source = sourcesByIndex.get(Number(index))
-          return source ? { type: 'citation', source } : ''
+          if (!source) {
+            return punctuation ?? ''
+          }
+          return { type: 'citation', source, trailing: punctuation ?? '' }
         },
       ],
       { ignore: ['linkReference'] }
