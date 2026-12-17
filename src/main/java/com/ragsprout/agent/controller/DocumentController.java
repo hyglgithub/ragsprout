@@ -78,10 +78,10 @@ public class DocumentController {
         if (source == null || source.isEmpty()) {
             source = "用户上传";
         }
-        if (fileName.length() > 255) {
+        if (fileName.length() > 255 || fileName.getBytes(StandardCharsets.UTF_8).length > MAX_NAME_BYTES) {
             Map<String, Object> error = new LinkedHashMap<>();
             error.put("error", "INVALID_NAME");
-            error.put("errorMessage", "文件名不能超过 255 个字符");
+            error.put("errorMessage", "文件名过长（最多 255 个字符且不超过 250 字节）");
             return ResponseEntity.badRequest().body(error);
         }
 
@@ -153,7 +153,7 @@ public class DocumentController {
                     row.put("chunk_text", chunk.getContent());
                     row.put("text_dense", embeddings.get(i));
                     row.put("doc_id", docId);
-                    row.put("source", fileName);
+                    row.put("source", com.ragsprout.agent.util.TextUtil.truncateUtf8(fileName, MAX_NAME_BYTES));
                     row.put("source_url", sourceUrl);
                     rows.add(row);
                 }
@@ -200,6 +200,11 @@ public class DocumentController {
                 } catch (Exception cleanupError) {
                     log.warn("Failed to roll back Milvus chunks for {}: {}", docId, cleanupError.getMessage());
                 }
+            }
+            try {
+                documentRepository.deleteChunkOrder(docId);
+            } catch (Exception cleanupError) {
+                log.warn("Failed to roll back chunk order for {}: {}", docId, cleanupError.getMessage());
             }
             if (filePath != null) {
                 try {
@@ -261,7 +266,7 @@ public class DocumentController {
             row.put("chunk_text", chunks.get(i).getContent());
             row.put("text_dense", embeddings.get(i));
             row.put("doc_id", docId);
-            row.put("source", fileName);
+            row.put("source", com.ragsprout.agent.util.TextUtil.truncateUtf8(fileName, MAX_NAME_BYTES));
             row.put("source_url", sourceUrl);
             rows.add(row);
         }
@@ -484,6 +489,8 @@ public class DocumentController {
 
     /** Milvus chunk_text 是 VarChar(8192)，按 UTF-8 字节留出余量 */
     static final int MAX_CHUNK_BYTES = 8000;
+    /** Milvus source 字段是 VarChar(256) 字节，文件名按 UTF-8 字节留出余量 */
+    static final int MAX_NAME_BYTES = 250;
 
     private static long parseChunkId(String raw) {
         try {
@@ -508,15 +515,17 @@ public class DocumentController {
     @Operation(summary = "Delete a single chunk")
     public ResponseEntity<Map<String, String>> deleteChunk(
             @PathVariable String milvusId,
-            @RequestParam String docId) {
+            @RequestParam(required = false) String docId) {
         long id = parseChunkId(milvusId);
         // 确认切片存在，避免重复删除导致 chunk_count 漂移；计数以切片真实归属文档为准
         Map<String, Object> entity = milvusClient.queryByPrimaryKey(id);
         milvusClient.deleteByPrimaryKey(id);
         String ownerDocId = entity != null && entity.get("doc_id") != null
                 ? String.valueOf(entity.get("doc_id")) : docId;
-        documentRepository.decrementChunkCount(ownerDocId);
-        documentRepository.removeChunkFromOrder(ownerDocId, id);
+        if (ownerDocId != null && !ownerDocId.isBlank()) {
+            documentRepository.decrementChunkCount(ownerDocId);
+            documentRepository.removeChunkFromOrder(ownerDocId, id);
+        }
         return ResponseEntity.ok(Map.of("status", "ok"));
     }
 
@@ -536,18 +545,23 @@ public class DocumentController {
         long id = parseChunkId(milvusId);
 
         Map<String, Object> oldEntity = milvusClient.queryByPrimaryKey(id);
+        Object oldDocId = oldEntity != null ? oldEntity.get("doc_id") : null;
+        String ownerDocId = oldDocId != null ? String.valueOf(oldDocId) : null;
+        // 旧文档可能还没有 chunk_order 记录：必须在 upsert 之前按当前主键顺序建立顺序表，
+        // 否则更新后旧主键消失，无法把新主键放回原位置
+        List<Long> order = null;
+        if (ownerDocId != null) {
+            order = new ArrayList<>(documentRepository.findChunkOrder(ownerDocId));
+            if (order.isEmpty()) {
+                order = new ArrayList<>(sortedChunkIds(ownerDocId));
+            }
+        }
         List<double[]> embeddings = embeddingService.embedBatch(List.of(newText));
         float[] vector = toFloatArray(embeddings.get(0));
         long newId = milvusClient.updateByPrimaryKey(id, newText, vector);
 
         // 编辑后主键变化：在原位置替换主键，保持切片显示顺序不变
-        Object oldDocId = oldEntity != null ? oldEntity.get("doc_id") : null;
-        if (oldDocId != null) {
-            String ownerDocId = String.valueOf(oldDocId);
-            List<Long> order = new ArrayList<>(documentRepository.findChunkOrder(ownerDocId));
-            if (order.isEmpty()) {
-                order = new ArrayList<>(sortedChunkIds(ownerDocId));
-            }
+        if (ownerDocId != null && order != null) {
             if (order.contains(id)) {
                 order.replaceAll(existing -> existing == id ? newId : existing);
                 documentRepository.saveChunkOrder(ownerDocId, order);
@@ -590,7 +604,7 @@ public class DocumentController {
         row.put("chunk_text", text);
         row.put("text_dense", vector);
         row.put("doc_id", docId);
-        row.put("source", source);
+        row.put("source", com.ragsprout.agent.util.TextUtil.truncateUtf8(source, MAX_NAME_BYTES));
         row.put("source_url", "/knowledge/" + docId + "/chunks");
         milvusClient.insert(List.of(row));
 

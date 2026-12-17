@@ -274,6 +274,10 @@ public class KnowledgeService {
         if (name.length() > maxLength) {
             throw new RagException("INVALID_NAME", label + "不能超过 " + maxLength + " 个字符");
         }
+        // 名称会写入 Milvus source 字段（VarChar(256) 按 UTF-8 字节计），限制在 250 字节内
+        if (name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 250) {
+            throw new RagException("INVALID_NAME", label + "过长（不能超过 250 字节）");
+        }
         return name;
     }
 

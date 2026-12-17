@@ -186,5 +186,6 @@ class KnowledgeServiceTest {
     void validateNameRejectsBlankAndLongNames() {
         assertThrows(RuntimeException.class, () -> knowledgeService.createFolder("   "));
         assertThrows(RuntimeException.class, () -> knowledgeService.createFolder("a".repeat(101)));
+        assertThrows(RuntimeException.class, () -> knowledgeService.createFolder("汉".repeat(100)));
     }
 }

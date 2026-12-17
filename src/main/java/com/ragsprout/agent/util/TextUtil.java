@@ -63,6 +63,34 @@ public class TextUtil {
 
         return (int) (chineseChars * 1.5 + otherChars / 4.0);
     }
+
+    /** 按 UTF-8 字节数截断字符串，保证不会切断多字节字符（用于 Milvus VarChar 字节上限） */
+    public static String truncateUtf8(String value, int maxBytes) {
+        if (value == null) {
+            return "";
+        }
+        if (maxBytes <= 0) {
+            return "";
+        }
+        if (value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= maxBytes) {
+            return value;
+        }
+        StringBuilder sb = new StringBuilder();
+        int used = 0;
+        for (int i = 0; i < value.length(); ) {
+            int codePoint = value.codePointAt(i);
+            int charCount = Character.charCount(codePoint);
+            byte[] encoded = new String(Character.toChars(codePoint))
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if (used + encoded.length > maxBytes) {
+                break;
+            }
+            used += encoded.length;
+            sb.appendCodePoint(codePoint);
+            i += charCount;
+        }
+        return sb.toString();
+    }
     public static List<String> recursiveChunk(String text, int chunkSize, int overlap) {
         List<String> chunks = new ArrayList<>();
         if (text == null || text.isEmpty()) return chunks;

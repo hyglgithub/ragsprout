@@ -196,6 +196,30 @@ class DocumentControllerChunksTest {
         assertEquals(2, chunks.get(2).get("chunkIndex"));
     }
 
+    @Test
+    void updateChunkInitializesStoredOrderForLegacyDocumentBeforeUpsert() {
+        when(milvusClient.queryByPrimaryKey(10L)).thenReturn(entity(10L, "doc-A"));
+        when(documentRepository.findChunkOrder("doc-A")).thenReturn(List.of());
+        when(milvusClient.queryByDocId("doc-A")).thenReturn(List.of(
+                queryResult(20L, "doc-A"), queryResult(10L, "doc-A")));
+        when(embeddingService.embedBatch(anyList())).thenReturn(List.of(new double[]{0.1}));
+        when(milvusClient.updateByPrimaryKey(eq(10L), eq("new"), any(float[].class))).thenReturn(99L);
+
+        controller.updateChunk("10", Map.of("text", "new"));
+
+        verify(documentRepository).saveChunkOrder("doc-A", List.of(99L, 20L));
+    }
+
+    @Test
+    void deleteChunkWorksWithoutDocIdQueryParamUsingEntityDocId() {
+        when(milvusClient.queryByPrimaryKey(10L)).thenReturn(entity(10L, "doc-A"));
+
+        controller.deleteChunk("10", null);
+
+        verify(documentRepository).decrementChunkCount("doc-A");
+        verify(documentRepository).removeChunkFromOrder("doc-A", 10L);
+    }
+
     private static io.milvus.v2.service.vector.response.QueryResp.QueryResult queryResult(long id, String docId) {
         Map<String, Object> entity = new HashMap<>();
         entity.put("id", id);

@@ -148,6 +148,10 @@ public class DocumentRepository {
         );
     }
 
+    public void deleteChunkOrder(String docId) {
+        jdbc.update("DELETE FROM chunk_order WHERE doc_id = ?", docId);
+    }
+
     /** 整体替换某个文档的切片顺序 */
     public void saveChunkOrder(String docId, List<Long> milvusIds) {
         jdbc.update("DELETE FROM chunk_order WHERE doc_id = ?", docId);

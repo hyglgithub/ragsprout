@@ -45,6 +45,10 @@ public class StreamController {
     @Operation(summary = "Stream a RAG query via SSE",
             description = "Submit a question and receive token-by-token streaming response via Server-Sent Events.")
     public SseEmitter stream(@RequestBody StreamRequest request) {
+        if (request.getQuestion() == null || request.getQuestion().isBlank()) {
+            throw new com.ragsprout.agent.exception.RagException(
+                    "INVALID_QUESTION", "问题不能为空");
+        }
         SseEmitter emitter = new SseEmitter(ragConfig.getStreamTimeoutMs());
 
         executor.execute(() -> {

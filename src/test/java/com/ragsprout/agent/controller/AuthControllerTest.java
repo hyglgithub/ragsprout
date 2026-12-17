@@ -77,6 +77,18 @@ class AuthControllerTest {
     }
 
     @Test
+    void testStatusAcceptsValidCookieToken() throws Exception {
+        when(tokenService.validate("cookie-token")).thenReturn(true);
+
+        mockMvc.perform(get("/api/auth/status")
+                        .cookie(new jakarta.servlet.http.Cookie("ragsprout_token", "cookie-token")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.authenticated").value(true))
+                .andExpect(header().string("Set-Cookie",
+                        org.hamcrest.Matchers.containsString("ragsprout_token=cookie-token")));
+    }
+
+    @Test
     void testStatusWithoutHeader() throws Exception {
         when(tokenService.validate(any())).thenReturn(false);
 

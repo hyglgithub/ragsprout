@@ -101,6 +101,7 @@ class DocumentControllerUploadTest {
 
         assertEquals(500, response.getStatusCode().value());
         verify(milvusClient).deleteByDocId(anyString());
+        verify(documentRepository).deleteChunkOrder(anyString());
         verify(fileStorageService).delete("2026/12/16/doc.txt");
     }
 
@@ -118,6 +119,19 @@ class DocumentControllerUploadTest {
         verify(fileStorageService, never()).store(anyString(), anyString(), any());
         verify(documentRepository, never()).save(anyString(), anyString(), anyString(), anyInt(),
                 anyString(), anyString(), any(), anyInt());
+    }
+
+    @Test
+    void rejectsUtf8OversizedChineseFileNameWith400() {
+        String fileName = "汉".repeat(85) + ".txt";
+        MockMultipartFile file = new MockMultipartFile("file", fileName, "text/plain",
+                "hello".getBytes(StandardCharsets.UTF_8));
+
+        ResponseEntity<Map<String, Object>> response = controller.uploadDocument(file, null, null);
+
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals("INVALID_NAME", response.getBody().get("error"));
+        verify(fileStorageService, never()).store(anyString(), anyString(), any());
     }
 
     @Test

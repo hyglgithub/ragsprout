@@ -49,13 +49,16 @@ public class AuthController {
 
     @GetMapping("/status")
     @Operation(summary = "Check authentication status")
-    public ResponseEntity<Map<String, Object>> status(@RequestHeader(value = "X-API-Key", required = false) String apiKey) {
+    public ResponseEntity<Map<String, Object>> status(
+            @RequestHeader(value = "X-API-Key", required = false) String apiKey,
+            @CookieValue(value = AUTH_COOKIE, required = false) String cookieToken) {
         if (!apiKeyConfig.isEnabled()) {
             return ResponseEntity.ok(Map.of("authenticated", true, "authEnabled", false));
         }
-        if (tokenService.validate(apiKey)) {
+        String provided = apiKey != null && !apiKey.isBlank() ? apiKey : cookieToken;
+        if (tokenService.validate(provided)) {
             return ResponseEntity.ok()
-                    .header(HttpHeaders.SET_COOKIE, authCookie(apiKey))
+                    .header(HttpHeaders.SET_COOKIE, authCookie(provided))
                     .body(Map.of("authenticated", true, "authEnabled", true));
         }
         return ResponseEntity.status(401).body(Map.of("errorCode", "UNAUTHORIZED", "errorMessage", "Invalid or missing API key"));

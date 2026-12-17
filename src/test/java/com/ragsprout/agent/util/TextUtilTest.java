@@ -110,4 +110,14 @@ class TextUtilTest {
         assertEquals("", TextUtil.formatHistory(null, 100, 50));
         assertEquals("", TextUtil.formatHistory(List.of(), 100, 50));
     }
+
+    @Test
+    void truncateUtf8RespectsByteLimitWithoutSplittingCharacters() {
+        assertEquals("abc", TextUtil.truncateUtf8("abc", 10));
+        assertEquals("", TextUtil.truncateUtf8(null, 10));
+        String truncated = TextUtil.truncateUtf8("汉字" + "a".repeat(10), 8);
+        assertEquals("汉字aa", truncated);
+        assertTrue(truncated.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 8);
+        assertEquals("汉a", TextUtil.truncateUtf8("汉a" + "字".repeat(5), 5));
+    }
 }

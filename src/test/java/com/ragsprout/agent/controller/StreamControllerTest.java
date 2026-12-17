@@ -197,6 +197,23 @@ class StreamControllerTest {
     }
 
     @Test
+    void blankQuestionReturns400WithoutCallingPipeline() throws Exception {
+        MockMvc withAdvice = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new com.ragsprout.agent.exception.GlobalExceptionHandler())
+                .build();
+
+        withAdvice.perform(post("/api/rag/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.errorCode").value("INVALID_QUESTION"));
+
+        verify(ragPipeline, never()).executeStreaming(anyString(), any(), anyBoolean(), anyBoolean(),
+                any(), anyBoolean(), any(), any(RagPipeline.StreamCallback.class));
+    }
+
+    @Test
     void emitterTimeoutUsesConfiguredValue() {
         StreamController.StreamRequest request = new StreamController.StreamRequest();
         request.setQuestion("q");
