@@ -34,6 +34,40 @@ class TextUtilTest {
     }
 
     @Test
+    void markdownChunkSplitsLongSingleHeadingSectionWithinBudget() {
+        String body = "汉".repeat(3000);
+        String md = "# 中文标题\n\n" + body;
+
+        List<String> chunks = TextUtil.markdownChunk(md, 500, 0);
+
+        assertTrue(chunks.size() > 1, "long markdown section must be split into multiple chunks");
+        int contentChars = 0;
+        for (String chunk : chunks) {
+            assertTrue(chunk.length() <= 500, "chunk exceeds chunkSize: " + chunk.length());
+            assertTrue(chunk.startsWith("# 中文标题"), "chunk keeps heading prefix: " + chunk.substring(0, Math.min(20, chunk.length())));
+            contentChars += chunk.replace("# 中文标题", "").trim().length();
+        }
+        assertEquals(3000, contentChars, "all body characters must be preserved");
+    }
+
+    @Test
+    void markdownChunkSplitsLongCodeSectionWithNestedHeadings() {
+        String code = "```\n" + "int x = 1;\n".repeat(1500) + "```";
+        String md = "# Guide\n\n## Setup\n\n" + code;
+
+        List<String> chunks = TextUtil.markdownChunk(md, 500, 50);
+
+        assertTrue(chunks.size() > 5);
+        for (String chunk : chunks) {
+            assertTrue(chunk.length() <= 500, "chunk exceeds chunkSize: " + chunk.length());
+        }
+        String joined = String.join("\n", chunks);
+        assertTrue(joined.contains("# Guide"));
+        assertTrue(joined.contains("## Setup"));
+        assertTrue(joined.contains("int x = 1;"));
+    }
+
+    @Test
     void formatHistoryKeepsAllShortMessagesInOrder() {
         List<com.ragsprout.agent.model.ChatMessage> history = List.of(
                 new com.ragsprout.agent.model.ChatMessage("user", "第一问"),

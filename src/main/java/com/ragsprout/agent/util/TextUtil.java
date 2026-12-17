@@ -79,7 +79,8 @@ public class TextUtil {
 
         String[] lines = text.split("\n");
         Section root = parseSectionTree(lines);
-        flattenTree(root, "", chunkSize, chunks);
+        int safeOverlap = overlap <= 0 ? 0 : Math.min(overlap, Math.max(0, chunkSize / 4));
+        flattenTree(root, "", chunkSize, safeOverlap, chunks);
         return chunks;
     }
 
@@ -128,15 +129,16 @@ public class TextUtil {
         return root;
     }
 
-    private static void flattenTree(Section node, String parentPrefix, int chunkSize, List<String> chunks) {
+    private static void flattenTree(Section node, String parentPrefix, int chunkSize, int overlap,
+                                    List<String> chunks) {
         if (node.heading == null) {
             // Root node: just process children
             String intro = node.intro.toString().trim();
             if (!intro.isEmpty()) {
-                chunks.add(intro);
+                addBodyChunks("", intro, chunkSize, overlap, chunks);
             }
             for (Section child : node.children) {
-                flattenTree(child, "", chunkSize, chunks);
+                flattenTree(child, "", chunkSize, overlap, chunks);
             }
             return;
         }
@@ -146,15 +148,42 @@ public class TextUtil {
         if (fullText.length() <= chunkSize) {
             // Whole section fits → emit as one chunk with all parent headings
             chunks.add(fullText);
-        } else {
-            // Too big → emit heading+intro (with parents), then recurse into children
-            String intro = node.intro.toString().trim();
-            String headingAndIntro = prefix + intro;
-            if (!intro.isEmpty()) {
-                chunks.add(headingAndIntro.trim());
+            return;
+        }
+
+        // 整个小节超长：标题下的正文按预算拆分（每段保留标题前缀），再递归子标题
+        String intro = node.intro.toString().trim();
+        if (!intro.isEmpty()) {
+            addBodyChunks(prefix, intro, chunkSize, overlap, chunks);
+        } else if (node.children.isEmpty()) {
+            // 只有标题没有正文（标题层级前缀本身超长，极少见）：截断到预算内
+            chunks.add(prefix.substring(0, Math.min(prefix.length(), chunkSize)).trim());
+        }
+        for (Section child : node.children) {
+            flattenTree(child, prefix, chunkSize, overlap, chunks);
+        }
+    }
+
+    /**
+     * 把标题下的正文拆分为不超过 chunkSize 的片段，每个片段都带上标题前缀。
+     * 保证单块长度不超过 chunkSize（Milvus chunk_text 有字节上限，不能整段写入超长小节）。
+     */
+    private static void addBodyChunks(String prefix, String body, int chunkSize, int overlap,
+                                      List<String> chunks) {
+        String effectivePrefix = prefix;
+        if (effectivePrefix.length() > chunkSize / 2) {
+            effectivePrefix = effectivePrefix.substring(0, Math.max(0, chunkSize / 2));
+        }
+        int budget = Math.max(32, chunkSize - effectivePrefix.length());
+        int partOverlap = Math.min(overlap, budget / 4);
+        List<String> parts = recursiveChunk(body, budget, partOverlap);
+        for (String part : parts) {
+            String piece = (effectivePrefix + part).trim();
+            if (piece.length() > chunkSize) {
+                piece = piece.substring(0, chunkSize).trim();
             }
-            for (Section child : node.children) {
-                flattenTree(child, prefix, chunkSize, chunks);
+            if (!piece.isEmpty()) {
+                chunks.add(piece);
             }
         }
     }
