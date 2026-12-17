@@ -301,16 +301,37 @@ public class TextUtil {
         String sepLine = tableLines.get(1).trim();
         List<String> dataRows = tableLines.subList(2, tableLines.size());
         String headerBlock = prefix + headerLine + "\n" + sepLine;
-        if (headerBlock.length() <= chunkSize - 16) {
+        boolean headerTooWide = headerBlock.length() > chunkSize - 16;
+        boolean oversizedRow = false;
+        if (!headerTooWide) {
+            for (String rawRow : dataRows) {
+                String row = rawRow.trim();
+                if (!row.isEmpty() && headerBlock.length() + 1 + row.length() > chunkSize) {
+                    oversizedRow = true;
+                    break;
+                }
+            }
+        }
+        if (!headerTooWide && !oversizedRow) {
             emitTableRows(prefix, headerLine, sepLine, dataRows, chunkSize, chunks);
             return;
         }
 
-        // 表头自身超长（宽表）：按列分组拆分，每组都带合法的子表头与分隔行
+        // 表头过长，或宽表表头占掉大部分预算导致整行放不下：按列分组拆分，
+        // 每组都带合法的子表头与分隔行，行值不再被从中间切断。
         List<String> headerCells = splitTableRow(headerLine);
         List<String> sepCells = splitTableRow(sepLine);
         if (headerCells.isEmpty() || headerCells.size() != sepCells.size()) {
-            flushTextPart(prefix, new StringBuilder(String.join("\n", tableLines)), chunkSize, 0, chunks);
+            if (headerTooWide) {
+                flushTextPart(prefix, new StringBuilder(String.join("\n", tableLines)), chunkSize, 0, chunks);
+            } else {
+                emitTableRows(prefix, headerLine, sepLine, dataRows, chunkSize, chunks);
+            }
+            return;
+        }
+        if (!headerTooWide && (headerCells.size() < 4 || headerBlock.length() <= chunkSize / 4)) {
+            // 普通窄表里的单个超长单元格：保留整表头，沿用超长行拆分
+            emitTableRows(prefix, headerLine, sepLine, dataRows, chunkSize, chunks);
             return;
         }
         List<List<String>> parsedRows = new ArrayList<>();
@@ -470,13 +491,21 @@ public class TextUtil {
             flushTextPart(prefix, fallback, chunkSize, 0, chunks);
             return;
         }
-        StringBuilder current = new StringBuilder(headerBlock);
-        boolean hasRows = false;
+        List<String> nonEmptyRows = new ArrayList<>();
         for (String rawRow : dataRows) {
             String row = rawRow.trim();
-            if (row.isEmpty()) {
-                continue;
+            if (!row.isEmpty()) {
+                nonEmptyRows.add(row);
             }
+        }
+        if (nonEmptyRows.isEmpty()) {
+            // 只有表头的表格也要保留（例如仅用来定义字段说明的表）
+            chunks.add(headerBlock.trim());
+            return;
+        }
+        StringBuilder current = new StringBuilder(headerBlock);
+        boolean hasRows = false;
+        for (String row : nonEmptyRows) {
             if (current.length() + 1 + row.length() <= chunkSize) {
                 current.append("\n").append(row);
                 hasRows = true;

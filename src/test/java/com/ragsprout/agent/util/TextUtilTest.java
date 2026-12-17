@@ -274,6 +274,83 @@ class TextUtilTest {
         return s.split("\\|", -1);
     }
 
+    private static String buildTableMarkdown(String heading, int cols, int rows) {
+        StringBuilder header = new StringBuilder("|");
+        StringBuilder sep = new StringBuilder("|");
+        for (int i = 1; i <= cols; i++) {
+            header.append(" 列标题").append(i).append("说明 |");
+            sep.append(" --- |");
+        }
+        StringBuilder md = new StringBuilder(heading).append("\n\n").append(header).append("\n").append(sep);
+        for (int r = 1; r <= rows; r++) {
+            StringBuilder row = new StringBuilder("|");
+            for (int i = 1; i <= cols; i++) {
+                row.append(" 值").append(r).append('_').append(i).append(" |");
+            }
+            md.append("\n").append(row);
+        }
+        return md.toString();
+    }
+
+    private static void assertValidTableChunks(List<String> chunks, String heading, int maxLen) {
+        for (String chunk : chunks) {
+            assertTrue(chunk.length() <= maxLen, "chunk exceeds chunkSize: " + chunk.length());
+            String[] lines = chunk.split("\n");
+            assertEquals(heading, lines[0], "chunk heading: " + chunk);
+            int headerIndex = 1;
+            while (headerIndex < lines.length && !lines[headerIndex].startsWith("|")) {
+                headerIndex++;
+            }
+            assertTrue(headerIndex + 1 < lines.length, "missing header/separator: " + chunk);
+            String headerLine = lines[headerIndex];
+            String sepLine = lines[headerIndex + 1];
+            int width = splitTableCells(headerLine).length;
+            assertEquals(width, splitTableCells(sepLine).length, "separator width mismatch: " + chunk);
+            for (int i = headerIndex + 2; i < lines.length; i++) {
+                if (lines[i].isEmpty()) continue;
+                assertTrue(lines[i].startsWith("|"), "row must start with |: " + lines[i]);
+                assertEquals(width, splitTableCells(lines[i]).length, "row width mismatch: " + lines[i]);
+            }
+        }
+    }
+
+    @Test
+    void markdownChunkGroupsColumnsWhenHeaderFitsButRowsAreTooWide() {
+        String md = buildTableMarkdown("# 宽表", 25, 2);
+
+        List<String> chunks = TextUtil.markdownChunk(md, 500, 0);
+
+        assertTrue(chunks.size() >= 2, "25-col table should use column groups: " + chunks.size());
+        assertValidTableChunks(chunks, "# 宽表", 500);
+        String joined = String.join("\n", chunks);
+        for (int i = 1; i <= 25; i++) {
+            assertTrue(joined.contains("列标题" + i + "说明"), "header missing: " + i);
+            assertTrue(joined.contains("值1_" + i), "row1 cell missing: " + i);
+            assertTrue(joined.contains("值2_" + i), "row2 cell missing: " + i);
+        }
+    }
+
+    @Test
+    void markdownChunkEmitsHeaderOnlyTables() {
+        StringBuilder header = new StringBuilder("|");
+        StringBuilder sep = new StringBuilder("|");
+        for (int i = 1; i <= 30; i++) {
+            header.append(" 列标题").append(i).append("说明 |");
+            sep.append(" --- |");
+        }
+        String md = "# 仅表头\n\n" + header + "\n" + sep;
+
+        List<String> chunks = TextUtil.markdownChunk(md, 400, 0);
+
+        assertFalse(chunks.isEmpty(), "header-only table must not be dropped");
+        assertValidTableChunks(chunks, "# 仅表头", 400);
+        String joined = String.join("\n", chunks);
+        for (int i = 1; i <= 30; i++) {
+            assertTrue(joined.contains("列标题" + i + "说明"), "header cell missing: " + i);
+        }
+        assertTrue(chunks.stream().anyMatch(chunk -> chunk.contains("| --- |")), "separator must be preserved");
+    }
+
     @Test
     void markdownChunkIgnoresHeadingsInsideFencedCodeBlocks() {
         String code = "```bash\n# 1. Clone repo\n# 2. Run app\n" + "x".repeat(600) + "\n```";
