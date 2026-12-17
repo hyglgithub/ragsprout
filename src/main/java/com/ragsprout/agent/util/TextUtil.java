@@ -329,8 +329,8 @@ public class TextUtil {
             }
             return;
         }
-        if (!headerTooWide && (headerCells.size() < 4 || headerBlock.length() <= chunkSize / 4)) {
-            // 普通窄表里的单个超长单元格：保留整表头，沿用超长行拆分
+        if (!headerTooWide && headerCells.size() < 4) {
+            // 2~3 列的窄表里的超长单元格：保留整表头，沿用超长行拆分
             emitTableRows(prefix, headerLine, sepLine, dataRows, chunkSize, chunks);
             return;
         }

@@ -331,6 +331,31 @@ class TextUtilTest {
     }
 
     @Test
+    void markdownChunkGroupsColumnsForModerateTableWithOversizedRow() {
+        StringBuilder header = new StringBuilder("|");
+        StringBuilder sep = new StringBuilder("|");
+        StringBuilder row = new StringBuilder("|");
+        StringBuilder expectedValues = new StringBuilder();
+        for (int i = 0; i < 6; i++) {
+            header.append(" 列").append((char) ('A' + i)).append(" |");
+            sep.append(" --- |");
+            String value = "列" + (char) ('A' + i) + "数据" + "内容".repeat(36);
+            expectedValues.append(value).append("\n");
+            row.append(' ').append(value).append(" |");
+        }
+        String md = "# 中等表\n\n" + header + "\n" + sep + "\n" + row;
+
+        List<String> chunks = TextUtil.markdownChunk(md, 500, 0);
+
+        assertTrue(chunks.size() >= 2, "wide-ish row should split into column groups");
+        assertValidTableChunks(chunks, "# 中等表", 500);
+        String joined = String.join("\n", chunks);
+        for (String value : expectedValues.toString().split("\n")) {
+            assertTrue(joined.contains(value), "cell value must stay intact: " + value.length());
+        }
+    }
+
+    @Test
     void markdownChunkEmitsHeaderOnlyTables() {
         StringBuilder header = new StringBuilder("|");
         StringBuilder sep = new StringBuilder("|");
