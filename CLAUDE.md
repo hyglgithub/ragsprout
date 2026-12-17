@@ -89,7 +89,7 @@ Tools implement `ToolHandler` interface (`getDefinition()` + `execute()`), regis
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/api/rag/query` | Synchronous RAG query (accepts `sessionId`) |
-| POST | `/api/rag/stream` | SSE streaming RAG query; body `{question, sessionId, thinking, search, docIds, replaceLastTurn, attachments}` |
+| POST | `/api/rag/stream` | SSE streaming RAG query; body `{question, sessionId, thinking, search, docIds, replaceLastTurn, attachments}`; blank question returns 400 `INVALID_QUESTION` |
 | GET | `/api/rag/health` | Health check |
 
 ### Documents (`DocumentController`)
@@ -142,7 +142,7 @@ docker-compose up -d
 
 Auto-created on startup (`MilvusClientWrapper`): fields are `id` (Int64 PK, auto), `chunk_text` (VarChar 8192, analyzer enabled), `text_dense` (FloatVector 4096-dim, HNSW/COSINE), `text_sparse` (SparseFloatVector, SPARSE_INVERTED_INDEX/BM25 via built-in `bm25_fn` function), `doc_id` (VarChar 64), `source` (VarChar 256), `source_url` (VarChar 512).
 
-SQLite (`schema.sql`, migrated on startup by `SQLiteConfig`): `sessions` (with `summary`), `messages` (with `citations`, `thinking`, `thinking_seconds`, `search_results`, `attachments`), `documents`, `knowledge_folders`, and `chunk_order(doc_id, milvus_id, position)` which preserves chunk display order when an edit assigns a new Milvus primary key.
+SQLite (`schema.sql`, migrated on startup by `SQLiteConfig`): `sessions` (with `summary`), `messages` (with `citations`, `thinking`, `thinking_seconds`, `search_results`, `attachments`), `documents`, `knowledge_folders`, and `chunk_order(doc_id, milvus_id, position)` which preserves chunk display order when an edit assigns a new Milvus primary key. `ChunkOrderBackfill` backfills missing `chunk_order` rows from Milvus on startup, and `updateChunk` snapshots the pre-upsert id order for legacy documents. Document/folder names are limited to both character length limits and 250 UTF-8 bytes (Milvus `source` is VarChar(256) bytes); Milvus `source` writes are byte-truncated with `TextUtil.truncateUtf8`.
 
 ### Hybrid Search Pipeline
 
@@ -314,7 +314,9 @@ client-side; messages are persisted by the backend during streaming.
   when content already exists, so chat attachments can reference an already-uploaded file.
 - `POST /api/rag/stream` accepts `replaceLastTurn: true` (regenerate / edit latest question);
   the pipeline deletes the most recent persisted turn (SQLite `messages` + session memory)
-  before saving the new one, so refreshing no longer duplicates questions/answers.
+  before saving the new one, so refreshing no longer duplicates questions/answers. The
+  frontend sets it for regenerate, edit of the latest question (including a trailing
+  user-only failed turn) and retryUserTurn() (Regenerate action on a trailing user message).
 - `POST /api/rag/stream` accepts `attachments` metadata for the current user message;
   it is stored in `messages.attachments` and returned by `/api/rag/sessions/{id}/messages`,
   so attachment cards are restored after a page reload.
