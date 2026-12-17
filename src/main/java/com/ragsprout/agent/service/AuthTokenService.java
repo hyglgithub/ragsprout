@@ -17,6 +17,7 @@ import java.util.UUID;
 public class AuthTokenService {
 
     @Setter
+    @org.springframework.beans.factory.annotation.Value("${auth.token-file:data/auth-token.txt}")
     private String tokenFilePath = "data/auth-token.txt";
 
     private volatile String token;

@@ -8,9 +8,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+/**
+ * 真实链路集成测试：使用 test profile（独立 SQLite / Milvus 测试集合），
+ * 需要 SILICONFLOW_API_KEY 环境变量；未配置时跳过而不是虚假通过。
+ */
 @SpringBootTest
-@ActiveProfiles("dev")
+@ActiveProfiles("test")
 class RagIntegrationTest {
 
     @Autowired
@@ -19,22 +24,14 @@ class RagIntegrationTest {
     @Test
     void testEndToEndRagFlow() {
         String apiKey = System.getenv("SILICONFLOW_API_KEY");
-        if (apiKey == null || apiKey.equals("your-api-key")) {
-            System.out.println("Skipping integration test - no API key");
-            return;
-        }
+        assumeTrue(apiKey != null && !apiKey.isBlank() && !apiKey.equals("your-api-key"),
+                "SILICONFLOW_API_KEY not set, skipping integration test");
 
-        String question = "What is the return policy?";
+        RagResponse response = ragPipeline.execute("What is the return policy?");
 
-        try {
-            RagResponse response = ragPipeline.execute(question);
-
-            assertNotNull(response);
-            assertNotNull(response.getAnswer());
-            System.out.println("Answer: " + response.getAnswer());
-            System.out.println("Citations: " + response.getCitations().size());
-        } catch (Exception e) {
-            System.out.println("Integration test failed (expected if Milvus not running): " + e.getMessage());
-        }
+        assertNotNull(response);
+        assertNotNull(response.getAnswer());
+        assertFalse(response.getAnswer().isBlank(), "RAG pipeline must return a non-empty answer");
+        assertNotNull(response.getCitations());
     }
 }

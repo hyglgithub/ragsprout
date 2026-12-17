@@ -1,5 +1,6 @@
 package com.ragsprout.agent.integration;
 
+import com.ragsprout.agent.client.MilvusClientWrapper;
 import com.ragsprout.agent.service.embedding.EmbeddingService;
 import com.ragsprout.agent.service.retrieval.MilvusService;
 import org.junit.jupiter.api.Test;
@@ -10,7 +11,7 @@ import org.springframework.test.context.ActiveProfiles;
 import java.util.*;
 
 @SpringBootTest
-@ActiveProfiles("dev")
+@ActiveProfiles("test")
 class TestDataInitializer {
 
     @Autowired
@@ -18,6 +19,9 @@ class TestDataInitializer {
 
     @Autowired
     private MilvusService milvusService;
+
+    @Autowired
+    private MilvusClientWrapper milvusClientWrapper;
 
     @Test
     void insertTestData() {
@@ -60,5 +64,9 @@ class TestDataInitializer {
 
         assert insertCount == texts.size() : "Expected " + texts.size() + " inserts, got " + insertCount;
         System.out.println("=== Test data insertion completed successfully ===");
+
+        // 测试数据只存在于测试集合，并在验证后立即清理，避免残留
+        milvusClientWrapper.deleteByDocId("faq-001");
+        System.out.println("=== Test data cleaned up ===");
     }
 }
