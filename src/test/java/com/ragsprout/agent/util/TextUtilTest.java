@@ -224,6 +224,57 @@ class TextUtilTest {
     }
 
     @Test
+    void markdownChunkSplitsWideTableIntoValidColumnGroups() {
+        int cols = 20;
+        StringBuilder header = new StringBuilder("|");
+        StringBuilder sep = new StringBuilder("|");
+        StringBuilder row1 = new StringBuilder("|");
+        StringBuilder row2 = new StringBuilder("|");
+        for (int i = 1; i <= cols; i++) {
+            header.append(" 列标题").append(i).append("说明 |");
+            sep.append(" --- |");
+            row1.append(" 甲值").append(i).append(" |");
+            row2.append(" 乙值").append(i).append(" |");
+        }
+        String md = "# 宽表\n\n" + header + "\n" + sep + "\n" + row1 + "\n" + row2;
+
+        List<String> chunks = TextUtil.markdownChunk(md, 220, 0);
+
+        assertTrue(chunks.size() >= 3, "wide table must split into column groups: " + chunks.size());
+        String joined = String.join("\n", chunks);
+        for (int i = 1; i <= cols; i++) {
+            assertTrue(joined.contains("列标题" + i + "说明"), "header cell missing: " + i);
+            assertTrue(joined.contains("甲值" + i), "row1 cell missing: " + i);
+            assertTrue(joined.contains("乙值" + i), "row2 cell missing: " + i);
+        }
+        for (String chunk : chunks) {
+            assertTrue(chunk.length() <= 220, "chunk exceeds chunkSize: " + chunk.length());
+            assertTrue(chunk.startsWith("# 宽表"), "chunk missing heading: " + chunk);
+            String[] lines = chunk.split("\n");
+            // 每个表格片段都应有完整表头行 + 分隔行，且列数一致
+            assertTrue(lines.length >= 4, "chunk should contain heading, header, separator and data: " + chunk);
+            String[] headerCells = splitTableCells(lines[1]);
+            String[] sepCells = splitTableCells(lines[2]);
+            assertEquals(headerCells.length, sepCells.length, "separator cells must match header: " + chunk);
+            assertTrue(headerCells.length > 0);
+            for (String sepCell : sepCells) {
+                assertEquals("---", sepCell.trim(), "invalid separator cell: " + chunk);
+            }
+            for (int i = 3; i < lines.length; i++) {
+                assertTrue(lines[i].startsWith("|"), "row line must be valid table row: " + lines[i]);
+                assertEquals(headerCells.length, splitTableCells(lines[i]).length, "row width must match header: " + lines[i]);
+            }
+        }
+    }
+
+    private static String[] splitTableCells(String line) {
+        String s = line.trim();
+        if (s.startsWith("|")) s = s.substring(1);
+        if (s.endsWith("|")) s = s.substring(0, s.length() - 1);
+        return s.split("\\|", -1);
+    }
+
+    @Test
     void markdownChunkIgnoresHeadingsInsideFencedCodeBlocks() {
         String code = "```bash\n# 1. Clone repo\n# 2. Run app\n" + "x".repeat(600) + "\n```";
         String md = "# Title\n\n" + code + "\n\n## After\n\nAfter text.";

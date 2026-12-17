@@ -294,17 +294,186 @@ public class TextUtil {
      */
     private static void addTableChunks(String prefix, List<String> tableLines, int chunkSize,
                                        List<String> chunks) {
-        String headerBlock = prefix + tableLines.get(0).trim() + "\n" + tableLines.get(1).trim();
+        if (tableLines.size() < 2) {
+            return;
+        }
+        String headerLine = tableLines.get(0).trim();
+        String sepLine = tableLines.get(1).trim();
+        List<String> dataRows = tableLines.subList(2, tableLines.size());
+        String headerBlock = prefix + headerLine + "\n" + sepLine;
+        if (headerBlock.length() <= chunkSize - 16) {
+            emitTableRows(prefix, headerLine, sepLine, dataRows, chunkSize, chunks);
+            return;
+        }
+
+        // 表头自身超长（宽表）：按列分组拆分，每组都带合法的子表头与分隔行
+        List<String> headerCells = splitTableRow(headerLine);
+        List<String> sepCells = splitTableRow(sepLine);
+        if (headerCells.isEmpty() || headerCells.size() != sepCells.size()) {
+            flushTextPart(prefix, new StringBuilder(String.join("\n", tableLines)), chunkSize, 0, chunks);
+            return;
+        }
+        List<List<String>> parsedRows = new ArrayList<>();
+        for (String rawRow : dataRows) {
+            String row = rawRow.trim();
+            if (!row.isEmpty()) {
+                parsedRows.add(splitTableRow(row));
+            }
+        }
+        List<List<Integer>> groups = new ArrayList<>();
+        List<Integer> current = new ArrayList<>();
+        for (int col = 0; col < headerCells.size(); col++) {
+            List<Integer> candidate = new ArrayList<>(current);
+            candidate.add(col);
+            String candidateHeader = renderTableRow(pickCells(headerCells, candidate));
+            String candidateSep = renderSeparatorRow(candidate.size());
+            int candidateBlockLen = prefix.length() + candidateHeader.length() + 1 + candidateSep.length();
+            if (candidateBlockLen <= chunkSize - 16) {
+                // 尽量让同一组里的示例数据行也能完整放下，只剩表头没有数据行的分组意义不大
+                int rowLen = projectedRowLength(parsedRows, candidate, 50);
+                if (rowLen == 0 || candidateBlockLen + 1 + rowLen <= chunkSize) {
+                    current = candidate;
+                    continue;
+                }
+            }
+            if (current.isEmpty()) {
+                String singleHeader = renderTableRow(pickCells(headerCells, candidate));
+                int singleBlockLen = prefix.length() + singleHeader.length() + 1 + renderSeparatorRow(1).length();
+                if (singleBlockLen > chunkSize - 16) {
+                    flushTextPart(prefix, new StringBuilder(String.join("\n", tableLines)), chunkSize, 0, chunks);
+                    return;
+                }
+                // 单列也放不下数据行时只能交给超长行拆分，但保持合法表头
+                current = candidate;
+                continue;
+            }
+            groups.add(current);
+            current = new ArrayList<>();
+            current.add(col);
+            String singleHeader = renderTableRow(pickCells(headerCells, current));
+            int singleBlockLen = prefix.length() + singleHeader.length() + 1 + renderSeparatorRow(1).length();
+            if (singleBlockLen > chunkSize - 16) {
+                flushTextPart(prefix, new StringBuilder(String.join("\n", tableLines)), chunkSize, 0, chunks);
+                return;
+            }
+        }
+        if (!current.isEmpty()) {
+            groups.add(current);
+        }
+
+        List<List<String>> projectedRows = new ArrayList<>();
+        for (int g = 0; g < groups.size(); g++) {
+            projectedRows.add(new ArrayList<>());
+        }
+        for (List<String> cells : parsedRows) {
+            for (int g = 0; g < groups.size(); g++) {
+                List<Integer> group = groups.get(g);
+                List<String> values = new ArrayList<>(group.size());
+                boolean any = false;
+                for (int col : group) {
+                    String value = col < cells.size() ? cells.get(col) : "";
+                    if (!value.isEmpty()) {
+                        any = true;
+                    }
+                    values.add(value);
+                }
+                if (any) {
+                    projectedRows.get(g).add(renderTableRow(values));
+                }
+            }
+        }
+        for (int g = 0; g < groups.size(); g++) {
+            List<Integer> group = groups.get(g);
+            String groupHeader = renderTableRow(pickCells(headerCells, group));
+            String groupSep = renderSeparatorRow(group.size());
+            emitTableRows(prefix, groupHeader, groupSep, projectedRows.get(g), chunkSize, chunks);
+        }
+    }
+
+    private static int projectedRowLength(List<List<String>> rows, List<Integer> cols, int sampleLimit) {
+        int limit = Math.min(rows.size(), sampleLimit);
+        int max = 0;
+        for (int r = 0; r < limit; r++) {
+            List<String> cells = rows.get(r);
+            int len = 1;
+            for (int col : cols) {
+                String value = col < cells.size() ? cells.get(col) : "";
+                len += value.length() + 3;
+            }
+            if (len > max) {
+                max = len;
+            }
+        }
+        return max;
+    }
+
+    private static List<String> pickCells(List<String> cells, List<Integer> cols) {
+        List<String> values = new ArrayList<>(cols.size());
+        for (int col : cols) {
+            values.add(cells.get(col));
+        }
+        return values;
+    }
+
+    private static String renderTableRow(List<String> cells) {
+        StringBuilder sb = new StringBuilder("|");
+        for (String cell : cells) {
+            sb.append(' ').append(cell).append(" |");
+        }
+        return sb.toString();
+    }
+
+    private static String renderSeparatorRow(int columns) {
+        StringBuilder sb = new StringBuilder("|");
+        for (int i = 0; i < columns; i++) {
+            sb.append(" --- |");
+        }
+        return sb.toString();
+    }
+
+    /** 按未转义的 | 拆分 Markdown 表格行（保留单元格内转义的 \|） */
+    private static List<String> splitTableRow(String line) {
+        String s = line.trim();
+        if (s.startsWith("|")) {
+            s = s.substring(1);
+        }
+        if (s.endsWith("|") && (s.length() < 2 || s.charAt(s.length() - 2) != '\\')) {
+            s = s.substring(0, s.length() - 1);
+        }
+        List<String> cells = new ArrayList<>();
+        StringBuilder cell = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\' && i + 1 < s.length() && s.charAt(i + 1) == '|') {
+                cell.append("\\|");
+                i++;
+            } else if (c == '|') {
+                cells.add(cell.toString().trim());
+                cell.setLength(0);
+            } else {
+                cell.append(c);
+            }
+        }
+        cells.add(cell.toString().trim());
+        return cells;
+    }
+
+    private static void emitTableRows(String prefix, String headerLine, String sepLine,
+                                      List<String> dataRows, int chunkSize, List<String> chunks) {
+        String headerBlock = prefix + headerLine + "\n" + sepLine;
         int headerLen = headerBlock.length();
         if (headerLen > chunkSize - 16) {
-            // 表头本身超长，退化为普通文本拆分
-            flushTextPart(prefix, new StringBuilder(String.join("\n", tableLines)), chunkSize, 0, chunks);
+            StringBuilder fallback = new StringBuilder(headerLine).append("\n").append(sepLine);
+            for (String row : dataRows) {
+                fallback.append("\n").append(row.trim());
+            }
+            flushTextPart(prefix, fallback, chunkSize, 0, chunks);
             return;
         }
         StringBuilder current = new StringBuilder(headerBlock);
         boolean hasRows = false;
-        for (int r = 2; r < tableLines.size(); r++) {
-            String row = tableLines.get(r).trim();
+        for (String rawRow : dataRows) {
+            String row = rawRow.trim();
             if (row.isEmpty()) {
                 continue;
             }

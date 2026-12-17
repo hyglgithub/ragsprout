@@ -107,6 +107,54 @@ class DocumentControllerReindexTest {
     }
 
     @Test
+    void reindexAutoRenamesGenericNameWhenParseYieldsTitle() {
+        String docId = "doc-img";
+        when(knowledgeService.requireDocument(docId)).thenReturn(Map.of(
+                "doc_id", docId,
+                "name", "IMG_20261218_101010.png",
+                "source", "用户上传",
+                "file_path", "2026/12/18/doc.png"));
+        when(fileStorageService.readBytes("2026/12/18/doc.png")).thenReturn(new byte[]{1, 2, 3});
+        when(documentService.parseDocument(eq("IMG_20261218_101010.png"), any(byte[].class)))
+                .thenReturn(ParseResult.success("text/plain",
+                        "图片文件：IMG_20261218_101010.png\n描述：会议通知",
+                        Map.of("suggestedTitle", "会议通知")));
+        stubChunks(1);
+        when(milvusClient.queryByDocId(docId)).thenReturn(List.of());
+
+        ResponseEntity<Map<String, Object>> response = controller.reindexDocument(docId);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("会议通知.png", response.getBody().get("name"));
+        assertEquals(true, response.getBody().get("autoRenamed"));
+        assertEquals("IMG_20261218_101010.png", response.getBody().get("originalName"));
+        verify(documentRepository).updateName(docId, "会议通知.png");
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Map<String, Object>>> rowsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(milvusClient).insert(rowsCaptor.capture());
+        assertEquals("会议通知.png", rowsCaptor.getValue().get(0).get("source"));
+        ArgumentCaptor<String> contentCaptor = ArgumentCaptor.forClass(String.class);
+        verify(chunkService).chunkText(contentCaptor.capture(), anyInt(), anyInt(), anyString(), anyString());
+        assertTrue(contentCaptor.getValue().startsWith("图片文件：会议通知.png"), contentCaptor.getValue());
+    }
+
+    @Test
+    void reindexDoesNotRenameMeaningfulDocument() {
+        stubDocument("doc-1");
+        when(documentService.parseDocument(eq("notes.md"), any(byte[].class)))
+                .thenReturn(ParseResult.success("text/markdown", "# 新标题\n内容", Map.of()));
+        stubChunks(1);
+        when(milvusClient.queryByDocId("doc-1")).thenReturn(List.of());
+
+        ResponseEntity<Map<String, Object>> response = controller.reindexDocument("doc-1");
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("notes.md", response.getBody().get("name"));
+        assertNull(response.getBody().get("autoRenamed"));
+        verify(documentRepository, never()).updateName(anyString(), anyString());
+    }
+
+    @Test
     void reindexFailsWhenStoredFileUnreadable() {
         when(knowledgeService.requireDocument("doc-1")).thenReturn(Map.of(
                 "doc_id", "doc-1", "name", "notes.md", "source", "用户上传",

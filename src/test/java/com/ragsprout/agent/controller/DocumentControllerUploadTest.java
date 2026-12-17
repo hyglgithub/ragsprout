@@ -226,6 +226,35 @@ class DocumentControllerUploadTest {
     }
 
     @Test
+    void autoRenamedImageUpdatesChunkFilePrefix() {
+        String originalName = "IMG_20261218_101010.png";
+        MultipartFile file = new MockMultipartFile("file", originalName, "image/png",
+                new byte[]{1, 2, 3});
+        when(documentRepository.findByHash(anyString())).thenReturn(null);
+        when(documentService.parseFile(file)).thenReturn(ParseResult.success(
+                "text/plain",
+                "图片文件：" + originalName + "\n描述：会议通知",
+                Map.of("suggestedTitle", "会议通知")));
+        Chunk chunk = new Chunk();
+        chunk.setContent("会议通知");
+        when(chunkService.chunkText(anyString(), anyInt(), anyInt(), anyString(), anyString()))
+                .thenReturn(List.of(chunk));
+        when(embeddingService.embedBatch(anyList())).thenReturn(List.of(new double[]{0.1}));
+        when(fileStorageService.store(anyString(), eq(originalName), any(byte[].class)))
+                .thenReturn("2026/12/18/doc.png");
+        when(knowledgeService.nextTopSortOrder(isNull())).thenReturn(0);
+
+        ResponseEntity<Map<String, Object>> response = controller.uploadDocument(file, null, null);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("会议通知.png", response.getBody().get("name"));
+        assertEquals(true, response.getBody().get("autoRenamed"));
+        ArgumentCaptor<String> contentCaptor = ArgumentCaptor.forClass(String.class);
+        verify(chunkService).chunkText(contentCaptor.capture(), anyInt(), anyInt(), anyString(), anyString());
+        assertEquals("图片文件：会议通知.png\n描述：会议通知", contentCaptor.getValue());
+    }
+
+    @Test
     void keepsUnparsedDocumentWithoutIndexing() {
         MultipartFile file = file();
         when(documentRepository.findByHash(anyString())).thenReturn(null);

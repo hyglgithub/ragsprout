@@ -173,6 +173,80 @@ class StructuredDocumentParserTest {
     }
 
     @Test
+    void parsesDocxListStylesWithoutDirectNumbering() throws Exception {
+        byte[] bytes;
+        try (XWPFDocument doc = new XWPFDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            var p1 = doc.createParagraph();
+            p1.setStyle("ListBullet");
+            p1.createRun().setText("下载并解压安装包");
+            var p2 = doc.createParagraph();
+            p2.setStyle("ListNumber");
+            p2.createRun().setText("运行初始化脚本");
+            var p3 = doc.createParagraph();
+            p3.setStyle("列表段落");
+            p3.createRun().setText("检查服务状态");
+            doc.write(out);
+            bytes = out.toByteArray();
+        }
+
+        ParseResult result = parser.parse("list.docx", bytes);
+
+        assertNotNull(result);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        String md = result.getContent();
+        assertTrue(md.contains("- 下载并解压安装包"), md);
+        assertTrue(md.contains("- 运行初始化脚本"), md);
+        assertTrue(md.contains("- 检查服务状态"), md);
+    }
+
+    @Test
+    void keepsLongDocxCoreTitleForDownstreamAutoTitleTruncation() throws Exception {
+        byte[] bytes;
+        String longTitle = "项目部署指南".repeat(20);
+        try (XWPFDocument doc = new XWPFDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            doc.getProperties().getCoreProperties().setTitle(longTitle);
+            doc.createParagraph().createRun().setText("正文内容");
+            doc.write(out);
+            bytes = out.toByteArray();
+        }
+
+        ParseResult result = parser.parse("新建 Microsoft Word 文档.docx", bytes);
+
+        assertNotNull(result);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        String title = result.getMetadata().get("suggestedTitle");
+        assertNotNull(title, "long core title should be kept for truncation downstream");
+        assertTrue(title.length() > 60, "title length: " + title.length());
+        String resolved = DocumentTitleService.resolveName("新建 Microsoft Word 文档.docx", title);
+        assertNotNull(resolved);
+        assertTrue(resolved.endsWith(".docx"), resolved);
+        assertTrue(resolved.length() < 80, "resolved title should be truncated: " + resolved);
+    }
+
+    @Test
+    void ignoresEmptySheetNameForSuggestedTitle() throws Exception {
+        byte[] bytes;
+        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            wb.createSheet("空表");
+            var data = wb.createSheet("Sheet1");
+            var r0 = data.createRow(0);
+            r0.createCell(0).setCellValue("名称");
+            r0.createCell(1).setCellValue("值");
+            var r1 = data.createRow(1);
+            r1.createCell(0).setCellValue("a");
+            r1.createCell(1).setCellValue(1);
+            wb.write(out);
+            bytes = out.toByteArray();
+        }
+
+        ParseResult result = parser.parse("data.xlsx", bytes);
+
+        assertNotNull(result);
+        assertTrue(result.isSuccess());
+        assertNull(result.getMetadata().get("suggestedTitle"));
+    }
+
+    @Test
     void returnsNullForUnhandledTypes() {
         assertNull(parser.parse("report.pdf", new byte[]{1, 2, 3}));
     }

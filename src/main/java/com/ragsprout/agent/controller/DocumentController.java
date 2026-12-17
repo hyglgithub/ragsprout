@@ -151,9 +151,9 @@ public class DocumentController {
                 log.info("Auto-renamed document {} -> {}", originalName, effectiveName);
             }
             String contentToChunk = parseResult.getContent();
-            if (autoRenamed && contentToChunk.startsWith("# " + originalName)) {
-                // 结构化解析生成的 Markdown 首行带原文件名，自动命名后同步替换，避免切片仍显示默认名
-                contentToChunk = "# " + effectiveName + contentToChunk.substring(2 + originalName.length());
+            if (autoRenamed) {
+                // 结构化 Markdown 首行 / 图片描述首行的原文件名同步替换，避免切片仍显示默认名
+                contentToChunk = renameContentReferences(contentToChunk, originalName, effectiveName);
             }
             List<Chunk> chunks = chunkService.chunkText(
                     contentToChunk,
@@ -271,8 +271,24 @@ public class DocumentController {
             throw new com.ragsprout.agent.exception.RagException.DocumentParseException(
                     "文档解析失败：" + parseResult.getErrorMessage());
         }
+        // 重新索引时若当前仍是默认/无意义文件名，同样按新解析结果自动命名（失败恢复路径）
+        String suggestedTitle = parseResult.getMetadata() != null
+                ? parseResult.getMetadata().get("suggestedTitle") : null;
+        if (suggestedTitle == null && com.ragsprout.agent.util.TextUtil.isMarkdown(parseResult.getMimeType())) {
+            suggestedTitle = DocumentTitleService.extractHeading(parseResult.getContent());
+        }
+        String resolvedName = DocumentTitleService.resolveName(fileName, suggestedTitle);
+        String effectiveName = fileName;
+        boolean autoRenamed = false;
+        if (resolvedName != null && !resolvedName.equals(fileName)) {
+            effectiveName = resolvedName;
+            autoRenamed = true;
+        }
+        String contentToChunk = autoRenamed
+                ? renameContentReferences(parseResult.getContent(), fileName, effectiveName)
+                : parseResult.getContent();
         List<Chunk> chunks = chunkService.chunkText(
-                parseResult.getContent(),
+                contentToChunk,
                 ragConfig.getChunkSize(),
                 ragConfig.getChunkOverlap(),
                 source,
@@ -292,7 +308,7 @@ public class DocumentController {
             row.put("chunk_text", chunks.get(i).getContent());
             row.put("text_dense", embeddings.get(i));
             row.put("doc_id", docId);
-            row.put("source", com.ragsprout.agent.util.TextUtil.truncateUtf8(fileName, MAX_NAME_BYTES));
+            row.put("source", com.ragsprout.agent.util.TextUtil.truncateUtf8(effectiveName, MAX_NAME_BYTES));
             row.put("source_url", sourceUrl);
             rows.add(row);
         }
@@ -309,13 +325,21 @@ public class DocumentController {
         }
         documentRepository.updateChunkCount(docId, rows.size());
         documentRepository.saveChunkOrder(docId, sortedChunkIds(docId));
+        if (autoRenamed) {
+            documentRepository.updateName(docId, effectiveName);
+            log.info("Auto-renamed document on reindex: {} -> {}", fileName, effectiveName);
+        }
         log.info("Re-indexed document {} ({} chunks, indexed={})", docId, rows.size(), true);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", docId);
-        result.put("name", fileName);
+        result.put("name", effectiveName);
         result.put("indexed", true);
         result.put("chunkCount", rows.size());
+        if (autoRenamed) {
+            result.put("originalName", fileName);
+            result.put("autoRenamed", true);
+        }
         return ResponseEntity.ok(result);
     }
 
@@ -689,6 +713,21 @@ public class DocumentController {
 
         log.info("Document deleted: {}", docId);
         return ResponseEntity.ok(Map.of("status", "ok"));
+    }
+
+    /** 自动命名后把解析文本里携带的原文件名同步替换为新名称 */
+    private static String renameContentReferences(String content, String originalName, String effectiveName) {
+        if (content == null || originalName == null || effectiveName == null) {
+            return content;
+        }
+        if (content.startsWith("# " + originalName)) {
+            return "# " + effectiveName + content.substring(2 + originalName.length());
+        }
+        String imagePrefix = "图片文件：" + originalName;
+        if (content.startsWith(imagePrefix)) {
+            return "图片文件：" + effectiveName + content.substring(imagePrefix.length());
+        }
+        return content;
     }
 
     private float[] toFloatArray(double[] doubles) {

@@ -106,12 +106,12 @@ public class StructuredDocumentParser {
                 if (sheetName.isEmpty()) {
                     sheetName = "工作表" + (s + 1);
                 }
-                if (suggestedTitle == null && !isDefaultSheetName(sheetName)) {
-                    suggestedTitle = trimTitle(sheetName);
-                }
                 SheetRows sheetRows = readSheetRows(sheet, formatter, evaluator);
                 if (sheetRows.rows.isEmpty()) {
                     continue;
+                }
+                if (suggestedTitle == null && !isDefaultSheetName(sheetName)) {
+                    suggestedTitle = trimTitle(sheetName);
                 }
                 int budget = MAX_TOTAL_CHARS - out.length() - 120;
                 if (budget < 80) {
@@ -363,7 +363,7 @@ public class StructuredDocumentParser {
                             firstHeading = heading;
                         }
                         block = "#".repeat(Math.min(level, 4)) + " " + heading;
-                    } else if (paragraph.getNumID() != null) {
+                    } else if (isListItem(paragraph, styles)) {
                         block = "- " + text;
                     } else {
                         block = text;
@@ -448,22 +448,51 @@ public class StructuredDocumentParser {
             // 某些 Word 文档没有有效的 outlineLvl
         }
         String styleId = paragraph.getStyleID();
-        String styleName = null;
-        if (styles != null && styleId != null) {
-            try {
-                XWPFStyle style = styles.getStyle(styleId);
-                if (style != null) {
-                    styleName = style.getName();
-                }
-            } catch (Exception ignored) {
-                // 样式表缺失时按样式 ID 判断
-            }
-        }
+        String styleName = paragraphStyleName(styleId, styles);
         int level = parseHeadingLevel(styleName);
         if (level > 0) {
             return level;
         }
         return parseHeadingLevel(styleId);
+    }
+
+    private static String paragraphStyleName(String styleId, XWPFStyles styles) {
+        if (styles == null || styleId == null) {
+            return null;
+        }
+        try {
+            XWPFStyle style = styles.getStyle(styleId);
+            if (style != null) {
+                return style.getName();
+            }
+        } catch (Exception ignored) {
+            // 样式表缺失时按样式 ID 判断
+        }
+        return null;
+    }
+
+    /** 列表项：直接编号（numPr）或继承自列表样式（List Bullet/List Number/中文列表样式等） */
+    private static boolean isListItem(XWPFParagraph paragraph, XWPFStyles styles) {
+        if (paragraph.getNumID() != null) {
+            return true;
+        }
+        String styleId = paragraph.getStyleID();
+        return isListStyle(styleId) || isListStyle(paragraphStyleName(styleId, styles));
+    }
+
+    private static boolean isListStyle(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        if (value.isEmpty()) {
+            return false;
+        }
+        if (value.contains("列表") || value.contains("项目符号") || value.contains("编号")) {
+            return true;
+        }
+        return value.contains("list") && (value.equals("list") || value.contains("bullet")
+                || value.contains("number") || value.contains("paragraph") || value.contains("continue"));
     }
 
     private static int parseHeadingLevel(String raw) {
@@ -762,7 +791,8 @@ public class StructuredDocumentParser {
             return false;
         }
         String trimmed = value.trim();
-        return trimmed.length() >= 2 && trimmed.length() <= 60;
+        // 上限放宽到 200，超长标题由 DocumentTitleService 按文件名上限统一截断
+        return trimmed.length() >= 2 && trimmed.length() <= 200;
     }
 
     private static String trimTitle(String value) {
