@@ -15,7 +15,7 @@ export const CopyButton = ({ text }: { text: string }) => {
   return (
     <IconButton
       icon={copied ? <IconCheckOutline16 /> : <IconCopyOutline16 />}
-      tooltip={t('copy')}
+      tooltip={copied ? t('copied') : t('copy')}
       tooltipPlacement="bottom"
       onClick={async () => {
         if (copied) {

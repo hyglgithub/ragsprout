@@ -426,6 +426,7 @@ const ImportHistory = ({
       }
       status={historyImport.status}
       action={
+        !HISTORY_IMPORT_ENABLED ? null : (
         <>
           <Button
             variant="outlined"
@@ -433,7 +434,7 @@ const ImportHistory = ({
             className={clsx(styles.cellButton, styles.uploadButton)}
             aria-busy={historyImport.busy}
             aria-label={historyImport.busy ? t('historyImport') : undefined}
-            disabled={disabled || !HISTORY_IMPORT_ENABLED}
+            disabled={disabled}
             onClick={() => inputRef.current?.click()}
           >
             {progress ? (
@@ -480,6 +481,7 @@ const ImportHistory = ({
             </div>
           )}
         </>
+        )
       }
     />
   )

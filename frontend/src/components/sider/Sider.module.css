@@ -146,6 +146,7 @@
   position: absolute;
   inset: 0;
   z-index: 799;
+  background: rgba(0, 0, 0, 0.35);
 }
 
 .mobile {

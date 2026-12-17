@@ -306,3 +306,20 @@
     transform: rotate(360deg);
   }
 }
+
+
+@media (max-width: 640px) {
+  .header {
+    gap: 6px;
+    padding: 0 12px;
+  }
+
+  .headerIcon,
+  .badge {
+    display: none;
+  }
+
+  .addButton {
+    padding: 0 10px;
+  }
+}

@@ -66,7 +66,8 @@ export const ReplyArea = memo(function ReplyArea({
   hasResponse: boolean
 }) {
   useTranslate()
-  const [open, setOpen] = useState(true)
+  // 历史消息默认折叠思考过程，正在流式生成的回复默认展开
+  const [open, setOpen] = useState(streaming)
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
   // 未记录请求开关时，按是否有思考内容显示标题。

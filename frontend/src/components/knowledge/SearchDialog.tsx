@@ -12,6 +12,16 @@ import { IconCloseOutline16, IconFileText16, IconSearchOutline16 } from '../base
 import { highlightMatch } from '../base/highlight.js'
 import styles from './SearchDialog.module.css'
 
+/** 搜索命中预览来自分块原文，去掉 Markdown 标记后再展示 */
+const cleanSnippet = (text: string) =>
+  text
+    .replace(/#{1,6}\s+/g, '')
+    .replace(/^[>\-*+]\s+/gm, '')
+    .replace(/^[-:| ]{3,}$/gm, ' ')
+    .replace(/[`*_~|]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
 /** Ctrl/Cmd + K 搜索弹框：标题 + 正文搜索，防抖 250ms，回车 / 点击定位文档 */
 export const SearchDialog = ({
   onClose,
@@ -160,7 +170,7 @@ export const SearchDialog = ({
                   </span>
                 </span>
                 <span className={styles.resultSnippet}>
-                  {highlightMatch(item.snippet, query, styles.mark)}
+                  {highlightMatch(cleanSnippet(item.snippet), query, styles.mark)}
                 </span>
               </span>
             </button>

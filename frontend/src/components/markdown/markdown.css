@@ -287,8 +287,8 @@
   white-space: nowrap;
 
   background: var(--dsw-alias-markdown-placeholder);
-  font: 500 11px/18px var(--ds-font-family-code);
-  color: var(--dsw-alias-label-tertiary);
+  font: 600 11px/18px var(--ds-font-family-code);
+  color: var(--dsw-alias-label-secondary);
 
   display: inline-flex;
   justify-content: center;

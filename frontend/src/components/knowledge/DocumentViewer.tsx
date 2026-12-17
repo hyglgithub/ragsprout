@@ -89,6 +89,15 @@ const SHELL_STYLE = `
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
+.file-viewer-web-shell .markdown-body img,
+.file-viewer-web-shell .markdown-viewer img {
+  max-width: 100%;
+  height: auto;
+}
+.file-viewer-web-shell .file-viewer-web-search:not(:has(input:not(:placeholder-shown))) .file-viewer-web-search-count,
+.file-viewer-web-shell .file-viewer-web-search:not(:has(input:not(:placeholder-shown))) button.file-viewer-web-icon-button {
+  display: none !important;
+}
 `
 
 const styleViewerShell = (container: HTMLElement) => {
