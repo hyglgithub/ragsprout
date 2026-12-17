@@ -195,6 +195,10 @@ class DocumentControllerUploadTest {
         ArgumentCaptor<List<Map<String, Object>>> rowsCaptor = ArgumentCaptor.forClass(List.class);
         verify(milvusClient).insert(rowsCaptor.capture());
         assertEquals("销售明细.xlsx", rowsCaptor.getValue().get(0).get("source"));
+        ArgumentCaptor<String> contentCaptor = ArgumentCaptor.forClass(String.class);
+        verify(chunkService).chunkText(contentCaptor.capture(), anyInt(), anyInt(), anyString(), anyString());
+        assertTrue(contentCaptor.getValue().startsWith("# 销售明细.xlsx"), contentCaptor.getValue());
+        assertFalse(contentCaptor.getValue().contains(originalName), contentCaptor.getValue());
     }
 
     @Test
@@ -204,7 +208,7 @@ class DocumentControllerUploadTest {
                 "# 读书笔记\n正文".getBytes(StandardCharsets.UTF_8));
         when(documentRepository.findByHash(anyString())).thenReturn(null);
         when(documentService.parseFile(file)).thenReturn(ParseResult.success(
-                "text/markdown", "```bash\n# fake\n```\n\n# 读书笔记\n正文", Map.of()));
+                "text/x-web-markdown", "```bash\n# fake\n```\n\n# 读书笔记\n正文", Map.of()));
         Chunk chunk = new Chunk();
         chunk.setContent("读书笔记");
         when(chunkService.chunkText(anyString(), anyInt(), anyInt(), anyString(), anyString()))

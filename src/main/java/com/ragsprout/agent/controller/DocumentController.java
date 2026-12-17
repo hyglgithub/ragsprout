@@ -141,7 +141,7 @@ public class DocumentController {
             String suggestedTitle = parseResult.getMetadata() != null
                     ? parseResult.getMetadata().get("suggestedTitle") : null;
             if (suggestedTitle == null && parseResult.getMimeType() != null
-                    && parseResult.getMimeType().startsWith("text/markdown")) {
+                    && com.ragsprout.agent.util.TextUtil.isMarkdown(parseResult.getMimeType())) {
                 suggestedTitle = DocumentTitleService.extractHeading(parseResult.getContent());
             }
             String resolvedName = DocumentTitleService.resolveName(fileName, suggestedTitle);
@@ -150,8 +150,13 @@ public class DocumentController {
                 autoRenamed = true;
                 log.info("Auto-renamed document {} -> {}", originalName, effectiveName);
             }
+            String contentToChunk = parseResult.getContent();
+            if (autoRenamed && contentToChunk.startsWith("# " + originalName)) {
+                // 结构化解析生成的 Markdown 首行带原文件名，自动命名后同步替换，避免切片仍显示默认名
+                contentToChunk = "# " + effectiveName + contentToChunk.substring(2 + originalName.length());
+            }
             List<Chunk> chunks = chunkService.chunkText(
-                    parseResult.getContent(),
+                    contentToChunk,
                     ragConfig.getChunkSize(),
                     ragConfig.getChunkOverlap(),
                     source,
