@@ -187,20 +187,24 @@ public class TextUtil {
         }
 
         String prefix = parentPrefix + node.heading + "\n";
-        String fullText = getSectionText(node, parentPrefix);
-        if (fullText.length() <= chunkSize) {
-            // Whole section fits → emit as one chunk with all parent headings
-            chunks.add(fullText);
-            return;
-        }
-
-        // 整个小节超长：标题下的正文按预算拆分（每段保留标题前缀），再递归子标题
         String intro = node.intro.toString().trim();
+        boolean hasChildren = !node.children.isEmpty();
+        // 每个标题自己的正文单独成块（保留祖先标题前缀），子标题各自递归成块；
+        // 不再把整棵子树拼成一块，避免重复父标题和丢换行，也让每个小节聚焦、可独立检索。
         if (!intro.isEmpty()) {
-            addBodyChunks(prefix, intro, chunkSize, overlap, chunks);
-        } else if (node.children.isEmpty()) {
-            // 只有标题没有正文（标题层级前缀本身超长，极少见）：截断到预算内
-            chunks.add(prefix.substring(0, Math.min(prefix.length(), chunkSize)).trim());
+            String full = (prefix + intro).trim();
+            if (full.length() <= chunkSize) {
+                chunks.add(full);
+            } else {
+                addBodyChunks(prefix, intro, chunkSize, overlap, chunks);
+            }
+        } else if (!hasChildren) {
+            // 只有标题没有正文：保留标题块（前缀超长时截断）
+            String headingOnly = prefix.trim();
+            if (!headingOnly.isEmpty()) {
+                chunks.add(headingOnly.length() <= chunkSize
+                        ? headingOnly : headingOnly.substring(0, chunkSize).trim());
+            }
         }
         for (Section child : node.children) {
             flattenTree(child, prefix, chunkSize, overlap, chunks);
@@ -333,22 +337,6 @@ public class TextUtil {
         if (hasRows) {
             chunks.add(current.toString().trim());
         }
-    }
-
-    private static String getSectionText(Section node, String parentPrefix) {
-        StringBuilder sb = new StringBuilder();
-        if (node.heading != null) {
-            sb.append(parentPrefix).append(node.heading).append("\n");
-        }
-        String intro = node.intro.toString().trim();
-        if (!intro.isEmpty()) {
-            sb.append(intro).append("\n");
-        }
-        String childPrefix = (node.heading != null) ? parentPrefix + node.heading + "\n" : parentPrefix;
-        for (Section child : node.children) {
-            sb.append(getSectionText(child, childPrefix));
-        }
-        return sb.toString().trim();
     }
 
     private static int countHashes(String line) {

@@ -194,6 +194,36 @@ class TextUtilTest {
     }
 
     @Test
+    void markdownChunkSplitsSiblingSectionsIntoSeparateCleanChunks() {
+        String md = "# 文档\n\n简介\n\n## 第一节\n\n内容一\n\n## 第二节\n\n内容二";
+
+        List<String> chunks = TextUtil.markdownChunk(md, 500, 0);
+
+        assertEquals(3, chunks.size(), "parent intro and each sibling section should be separate chunks: " + chunks);
+        assertEquals("# 文档\n简介", chunks.get(0));
+        assertEquals("# 文档\n## 第一节\n内容一", chunks.get(1));
+        assertEquals("# 文档\n## 第二节\n内容二", chunks.get(2));
+        for (String chunk : chunks) {
+            assertFalse(chunk.contains("# 文档\n# 文档"), "duplicate parent heading: " + chunk);
+        }
+    }
+
+    @Test
+    void markdownChunkSiblingTablesEachKeepTheirOwnHeadingAndHeader() {
+        String md = "# 报表.xlsx\n\n## 明细\n\n| 月 | 额 |\n| --- | --- |\n| 1月 | 100 |\n\n"
+                + "## 汇总\n\n| 区 | 额 |\n| --- | --- |\n| 华东 | 200 |";
+
+        List<String> chunks = TextUtil.markdownChunk(md, 500, 0);
+
+        assertEquals(2, chunks.size(), chunks.toString());
+        assertTrue(chunks.get(0).contains("## 明细") && chunks.get(0).contains("| 月 | 额 |"), chunks.get(0));
+        assertTrue(chunks.get(0).contains("| 1月 | 100 |"));
+        assertFalse(chunks.get(0).contains("汇总"));
+        assertTrue(chunks.get(1).contains("## 汇总") && chunks.get(1).contains("| 区 | 额 |"), chunks.get(1));
+        assertFalse(chunks.get(1).contains("| 1月 | 100 |"));
+    }
+
+    @Test
     void markdownChunkIgnoresHeadingsInsideFencedCodeBlocks() {
         String code = "```bash\n# 1. Clone repo\n# 2. Run app\n" + "x".repeat(600) + "\n```";
         String md = "# Title\n\n" + code + "\n\n## After\n\nAfter text.";
