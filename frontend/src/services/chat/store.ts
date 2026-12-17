@@ -681,14 +681,47 @@ export const editMessage = (sessionId: string, messageId: string, content: strin
     ...appendBranch(s, path[index - 1]?.id ?? null, [question, reply]),
     updatedAt: Date.now(),
   }))
+  const lastUserIndex = path.reduce((last, message, i) => (message.role === 'user' ? i : last), -1)
   persist(sessionId)
   void streamReply(sessionId, reply, {
     history: path.slice(0, index),
     question,
-    // 编辑的是最新一条提问时替换服务端最近一轮；编辑更早的问题只能作为新轮追加
-    replaceLastTurn: index === path.length - 2,
+    // 编辑的是最新一条提问时替换服务端最近一轮（无论它是否有回答）；
+    // 编辑更早的问题只能作为新轮追加
+    replaceLastTurn: index === lastUserIndex,
   })
   return true
+}
+
+/**
+ * 刷新后最后一轮只有提问（上次失败/停止未生成回答）时，重新请求回答并替换服务端最近一轮，
+ * 避免重复追加同一条提问。
+ */
+export const retryUserTurn = (sessionId: string, messageId: string) => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return
+  }
+  const session = getSession(sessionId)
+  if (!session || getStreamController(sessionId)) {
+    return
+  }
+  const path = getVisibleMessages(session)
+  const index = path.length - 1
+  const question = path[index]
+  if (question?.role !== 'user' || question.id !== messageId) {
+    return
+  }
+  const reply = createReply()
+  updateSession(sessionId, (s) => ({
+    ...appendBranch(s, question.id, [reply]),
+    updatedAt: Date.now(),
+  }))
+  persist(sessionId)
+  void streamReply(sessionId, reply, {
+    history: path.slice(0, index),
+    question,
+    replaceLastTurn: true,
+  })
 }
 
 export const selectMessageVersion = (sessionId: string, messageId: string) => {

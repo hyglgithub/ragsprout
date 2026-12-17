@@ -2,9 +2,9 @@ import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
-import { IconEditOutline16 } from '../base/icons.js'
+import { IconEditOutline16, IconRefreshOutline16 } from '../base/icons.js'
 import { getFileViewType, isImage } from '../../services/attachments.js'
-import { editMessage, retryUpload } from '../../services/chat/store.js'
+import { editMessage, retryUpload, retryUserTurn } from '../../services/chat/store.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import type { UserMessage as UserMessageType } from '../../services/chat/types.js'
 import { Button } from '../base/Button.js'
@@ -25,6 +25,7 @@ export const UserMessage = memo(function UserMessage({
   retryUploadId,
   isFirst,
   isLast,
+  pendingRetry,
   busy,
   versions,
   onSelectVersion,
@@ -35,6 +36,8 @@ export const UserMessage = memo(function UserMessage({
   retryUploadId: string | null
   isFirst: boolean
   isLast: boolean
+  /** 最后一轮只有提问、没有回答（刷新后恢复的失败/停止轮次），允许直接重新生成回答 */
+  pendingRetry?: boolean
   busy: boolean
   versions: MessageVersions
   onSelectVersion: SelectMessageVersion
@@ -117,6 +120,18 @@ export const UserMessage = memo(function UserMessage({
           {message.content ? <div className={styles.bubble}>{message.content}</div> : null}
           <div className={styles.bottom}>
             <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
+              {pendingRetry ? (
+                <IconButton
+                  icon={<IconRefreshOutline16 />}
+                  tooltip={t('regenerate')}
+                  tooltipPlacement="bottom"
+                  disabled={busy}
+                  onClick={() => {
+                    stopReadAloud()
+                    retryUserTurn(sessionId, message.id)
+                  }}
+                />
+              ) : null}
               {message.content ? <CopyButton text={message.content} /> : null}
               <IconButton
                 icon={<IconEditOutline16 />}
