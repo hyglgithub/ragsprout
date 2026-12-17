@@ -120,4 +120,22 @@ class TextUtilTest {
         assertTrue(truncated.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 8);
         assertEquals("汉a", TextUtil.truncateUtf8("汉a" + "字".repeat(5), 5));
     }
+
+    @Test
+    void markdownChunkIgnoresHeadingsInsideFencedCodeBlocks() {
+        String code = "```bash\n# 1. Clone repo\n# 2. Run app\n" + "x".repeat(600) + "\n```";
+        String md = "# Title\n\n" + code + "\n\n## After\n\nAfter text.";
+
+        List<String> chunks = TextUtil.markdownChunk(md, 300, 0);
+
+        assertFalse(chunks.isEmpty());
+        for (String chunk : chunks) {
+            assertFalse(chunk.startsWith("# 1. Clone repo"), "code comment treated as heading: " + chunk);
+            assertFalse(chunk.startsWith("# 2. Run app"), "code comment treated as heading: " + chunk);
+            assertFalse(chunk.contains("# 1. Clone repo\n# Title"), chunk);
+        }
+        String joined = String.join("\n", chunks);
+        assertTrue(joined.contains("# 1. Clone repo"));
+        assertTrue(joined.contains("## After"));
+    }
 }

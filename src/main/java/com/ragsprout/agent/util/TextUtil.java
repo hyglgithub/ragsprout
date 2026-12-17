@@ -138,8 +138,23 @@ public class TextUtil {
         Section root = new Section(null);
         Deque<Section> stack = new ArrayDeque<>();
         stack.push(root);
+        // 围栏代码块（``` / ~~~）里的 # 注释不是 Markdown 标题
+        String fence = null;
 
         for (String line : lines) {
+            String leadingTrimmed = line.stripLeading();
+            if (fence == null && (leadingTrimmed.startsWith("```") || leadingTrimmed.startsWith("~~~"))) {
+                fence = leadingTrimmed.startsWith("```") ? "```" : "~~~";
+                stack.peek().intro.append(line).append("\n");
+                continue;
+            }
+            if (fence != null) {
+                stack.peek().intro.append(line).append("\n");
+                if (leadingTrimmed.startsWith(fence)) {
+                    fence = null;
+                }
+                continue;
+            }
             if (HEADING_PATTERN.matcher(line).find()) {
                 int level = countHashes(line);
                 Section section = new Section(line);
