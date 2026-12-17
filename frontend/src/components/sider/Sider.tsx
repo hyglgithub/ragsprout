@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import {
+  IconArrowLeft16,
   IconDataOutline16,
   IconPanelLeftOutline16,
   IconSearchOutline16,
@@ -126,6 +127,21 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
         </>
       )}
       <div className={styles.bottom}>
+        {knowledgeOpen ? (
+          <button
+            type="button"
+            className={styles.settings}
+            onClick={() => {
+              closeKnowledge()
+              closeMobileSider()
+            }}
+          >
+            <span className={styles.settingsIcon}>
+              <IconArrowLeft16 />
+            </span>
+            <span className={styles.settingsLabel}>{t('backToChat')}</span>
+          </button>
+        ) : null}
         <button
           type="button"
           className={clsx(styles.settings, knowledgeOpen && styles.settingsActive)}

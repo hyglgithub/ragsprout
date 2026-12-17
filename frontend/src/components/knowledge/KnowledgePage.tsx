@@ -4,7 +4,7 @@ import { useTranslate } from '../../i18n/index.js'
 import { newChat } from '../../services/chat/store.js'
 import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
-import { IconUploadOutline14 } from '../base/icons.js'
+import { IconLayers16, IconUploadOutline14 } from '../base/icons.js'
 import { MobileHeader } from '../session/MobileHeader.js'
 import { closeMobileSider } from '../sider/mobileSiderState.js'
 import { ChunkManager } from './ChunkManager.js'
@@ -35,6 +35,7 @@ export const KnowledgePage = () => {
     state.tree && state.chunkDocId ? findDoc(state.tree, state.chunkDocId) ?? null : null
   )
   const closeChunkManager = useKnowledgeStore((state) => state.closeChunkManager)
+  const openChunkManager = useKnowledgeStore((state) => state.openChunkManager)
   const uploading = useKnowledgeStore((state) => state.uploading)
   const uploadDialogOpen = useKnowledgeStore((state) => state.uploadDialogOpen)
   const openUploadDialog = useKnowledgeStore((state) => state.openUploadDialog)
@@ -84,7 +85,29 @@ export const KnowledgePage = () => {
           chunkDoc ? (
             <ChunkManager key={chunkDoc.id} doc={chunkDoc} onBack={closeChunkManager} />
           ) : activeDoc ? (
-            <DocumentViewer doc={activeDoc} />
+            <>
+              <div className={styles.docHeader}>
+                <div className={styles.docMeta}>
+                  <span className={styles.docName} title={activeDoc.name}>
+                    {activeDoc.name}
+                  </span>
+                  <span className={styles.docSub}>
+                    {t('knowledgeChunkCount', { count: activeDoc.chunkCount })}
+                    {activeDoc.uploadTime ? ` · ${activeDoc.uploadTime}` : ''}
+                  </span>
+                </div>
+                <Button
+                  variant="outlined"
+                  size="s"
+                  className={styles.docAction}
+                  onClick={() => openChunkManager(activeDoc)}
+                >
+                  <IconLayers16 />
+                  {t('manageChunks')}
+                </Button>
+              </div>
+              <DocumentViewer doc={activeDoc} />
+            </>
           ) : (
             <section className={styles.welcome}>
               <h2 className={styles.welcomeTitle}>{t('knowledgeWelcomeTitle')}</h2>

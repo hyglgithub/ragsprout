@@ -154,6 +154,21 @@ export const verifyApiKey = async (apiKey: string, signal?: AbortSignal): Promis
  * 附件上传：普通文档直接上传到知识库（返回文档 ID，发送消息时作为 docIds 优先检索）；
  * 图片暂不进入知识库（后端无法从图片提取文本），仅在本地登记用于消息内展示。
  */
+const createdAttachmentDocs = new Set<string>()
+
+/** 移除草稿附件时删除由此附件新上传的知识库文档（复用已有文档时不删） */
+export const releaseAttachmentDoc = async (docId: string): Promise<boolean> => {
+  if (!createdAttachmentDocs.delete(docId)) {
+    return false
+  }
+  try {
+    await apiFetch<unknown>(`/api/documents/${encodeURIComponent(docId)}`, { method: 'DELETE' })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export const uploadFile = async (
   apiKey: string,
   file: File,
@@ -177,9 +192,17 @@ export const uploadFile = async (
     id: string
     name?: string
     indexed?: boolean
+    duplicate?: boolean
   }>('/api/documents/upload', { method: 'POST', body, signal })
-  if (uploaded.indexed === false) {
-    showToast(translate('knowledgeUploadNotIndexed'))
+  if (uploaded.duplicate) {
+    showToast({ key: 'attachmentReusedInKnowledge' })
+  } else {
+    createdAttachmentDocs.add(uploaded.id)
+    if (uploaded.indexed === false) {
+      showToast({ key: 'knowledgeUploadNotIndexed' })
+    } else {
+      showToast({ key: 'attachmentAddedToKnowledge' })
+    }
   }
   return {
     id: uploaded.id,

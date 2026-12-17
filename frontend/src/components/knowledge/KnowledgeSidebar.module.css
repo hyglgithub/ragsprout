@@ -168,9 +168,9 @@
   padding: 0 5px;
   border-radius: 4px;
   background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 10px;
-  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 17px;
   white-space: nowrap;
 }
 

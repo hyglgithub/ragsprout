@@ -2,7 +2,8 @@ import { create } from 'zustand'
 import type { LinkedMessage, TranslationMessage } from '../i18n/index.js'
 import { getAbortReason, throwIfAborted } from '../utils/abort.js'
 import { isUploadImageOversized } from '../utils/resizeUploadImage.js'
-import { uploadFile } from './api/client.js'
+import { uploadFile, releaseAttachmentDoc } from './api/client.js'
+import { showToast } from '../components/base/toastState.js'
 import { classifyApiError, getUploadErrorInfo, isRetryableApiError } from './api/errors.js'
 import type { FilePurpose } from './api/types.js'
 import { loadFile } from './chat/db.js'
@@ -212,6 +213,32 @@ export const uploadAttachment = (
 export const cancelUpload = (id: string) => {
   pending.get(id)?.controller.abort()
   setTask(id, null)
+}
+
+/**
+ * 移除草稿附件时回收副作用：如果该附件刚上传成了新的知识库文档，
+ * 删除它以保持知识库干净；复用已有文档或仍在上传时按结果处理。
+ */
+export const discardAttachmentDoc = (id: string) => {
+  const running = pending.get(id)
+  if (running) {
+    void running.promise
+      .then((serverId) => releaseAttachmentDoc(serverId))
+      .then((removed) => {
+        if (removed) {
+          showToast({ key: 'attachmentRemovedFromKnowledge' })
+        }
+      })
+      .catch(() => {})
+  }
+  const task = useUploads.getState().tasks[id]
+  if (task?.status === 'done') {
+    void releaseAttachmentDoc(task.serverId).then((removed) => {
+      if (removed) {
+        showToast({ key: 'attachmentRemovedFromKnowledge' })
+      }
+    })
+  }
 }
 
 /** 检查旧图片的 file_id。超限返回 null 以触发补传，无法读取原件时保留原 ID。 */

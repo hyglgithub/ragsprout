@@ -66,7 +66,10 @@ export const KnowledgeSidebarContainer = () => {
       onDeleteFolder={(folder) => requestDelete({ type: 'folder', folder })}
       onRenameDoc={renameDoc}
       onDeleteDoc={(doc) => requestDelete({ type: 'doc', doc })}
-      onManageChunks={openChunkManager}
+      onManageChunks={(doc) => {
+        openChunkManager(doc)
+        closeMobileSider()
+      }}
       onMoveRequest={requestMove}
       onCopyRequest={requestCopy}
       onReindexDoc={(doc) => void reindexDoc(doc)}

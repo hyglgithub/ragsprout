@@ -3,6 +3,7 @@ import type { TranslationMessage } from '../../i18n/index.js'
 import { createId } from '../../utils/id.js'
 import {
   cancelUpload,
+  discardAttachmentDoc,
   isImage,
   resolveMimeType,
   uploadAttachment,
@@ -122,6 +123,7 @@ export const removeDraftAttachment = (sessionId: string | null, attachmentId: st
   if (!attachment) {
     return
   }
+  discardAttachmentDoc(attachment.id)
   cancelUpload(attachment.id)
   updateDraft(sessionId, (draft) => ({
     ...draft,

@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -43,6 +44,10 @@ const splitDocName = (name: string): { base: string; ext: string } => {
   const dot = name.lastIndexOf('.')
   return dot > 0 ? { base: name.slice(0, dot), ext: name.slice(dot) } : { base: name, ext: '' }
 }
+
+/** 图片文件无法被解析成文本，不应标记为“未索引”或提供重新索引 */
+const IMAGE_DOC_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'tif', 'tiff'])
+const isImageDoc = (doc: KnowledgeDoc) => IMAGE_DOC_EXTS.has(splitDocName(doc.name).ext.replace('.', '').toLowerCase())
 
 export type KnowledgeSidebarProps = {
   tree: KnowledgeTree
@@ -121,6 +126,25 @@ export const KnowledgeSidebar = ({
   }, [activeDocId, scrollToDoc])
 
   // ---------- 弹出菜单 ----------
+
+  // 菜单渲染后按实际高度修正位置，避免靠近窗口底部时被裁剪
+  useLayoutEffect(() => {
+    if (!menu || !menuRef.current) {
+      return
+    }
+    const rect = menuRef.current.getBoundingClientRect()
+    if (rect.bottom > window.innerHeight - 8) {
+      setMenu((current) =>
+        current
+          ? { ...current, y: Math.max(8, window.innerHeight - rect.height - 8) }
+          : current
+      )
+    } else if (rect.right > window.innerWidth - 8) {
+      setMenu((current) =>
+        current ? { ...current, x: Math.max(8, window.innerWidth - rect.width - 8) } : current
+      )
+    }
+  }, [menu])
 
   useEffect(() => {
     if (!menu) {
@@ -510,8 +534,10 @@ export const KnowledgeSidebar = ({
           <span className={styles.nodeLabel} title={doc.name}>
             {doc.name}
           </span>
-          {doc.chunkCount === 0 ? (
-            <span className={styles.unindexedBadge}>{t('knowledgeNotIndexed')}</span>
+          {doc.chunkCount === 0 && !isImageDoc(doc) ? (
+            <span className={styles.unindexedBadge} title={t('knowledgeNotIndexedHint')}>
+              {t('knowledgeNotIndexed')}
+            </span>
           ) : null}
         </span>
         <button
@@ -727,7 +753,7 @@ export const KnowledgeSidebar = ({
             </span>
             {t('knowledgeRename')}
           </button>
-          {menuDoc ? (
+          {menuDoc && !isImageDoc(menuDoc) ? (
             <button
               type="button"
               role="menuitem"
