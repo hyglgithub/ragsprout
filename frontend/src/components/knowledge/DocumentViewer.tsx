@@ -149,15 +149,23 @@ export const DocumentViewer = ({ doc }: { doc: KnowledgeDoc }) => {
               theme,
               styleIsolation: 'shadow',
               locale: locale === 'en-US' ? 'en-US' : 'zh-CN',
-              // PDF 自带页面导航/缩放工具条：关闭外层浮动工具条并默认收起页面导航，避免双工具条遮挡正文
-              toolbar: isPdf
-                ? false
-                : {
-                    position: 'top',
-                    theme: false,
-                    ...(isMobile ? { print: false, exportHtml: false } : {}),
-                  },
-              ...(isPdf ? { pdf: { navigation: true, defaultNavigationVisible: false } } : {}),
+              // 所有格式统一只保留一个顶部工具条（搜索/缩放/下载/打印）；PDF 关闭自带的第二条工具条与页面导航面板
+              toolbar: {
+                position: 'top',
+                theme: false,
+                exportHtml: false,
+                ...(isMobile ? { print: false } : {}),
+              },
+              ...(isPdf
+                ? {
+                    pdf: {
+                      toolbar: false,
+                      zoomToolbar: false,
+                      navigation: false,
+                      defaultNavigationVisible: false,
+                    },
+                  }
+                : {}),
               search: { enabled: true },
             },
             onStateChange: (state) => {
