@@ -188,4 +188,15 @@ class KnowledgeServiceTest {
         assertThrows(RuntimeException.class, () -> knowledgeService.createFolder("a".repeat(101)));
         assertThrows(RuntimeException.class, () -> knowledgeService.createFolder("汉".repeat(100)));
     }
+
+    @Test
+    void buildCopyNameKeepsUtf8ByteLimit() {
+        when(documentRepository.listByFolderOrdered(null)).thenReturn(List.of());
+        String base = "汉".repeat(90); // 270 UTF-8 bytes
+        String copy = knowledgeService.buildCopyName(base + ".md", null);
+        assertTrue(copy.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 250,
+                "copy name must fit 250 UTF-8 bytes, got "
+                        + copy.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+        assertTrue(copy.endsWith(" (副本).md"));
+    }
 }

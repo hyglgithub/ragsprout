@@ -44,6 +44,19 @@ class AuthControllerTest {
     }
 
     @Test
+    void testLoginOverHttpsSetsSecureCookie() throws Exception {
+        when(tokenService.validate("valid-token")).thenReturn(true);
+
+        mockMvc.perform(post("/api/auth/login")
+                        .secure(true)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\": \"valid-token\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Set-Cookie",
+                        org.hamcrest.Matchers.containsString("Secure")));
+    }
+
+    @Test
     void testLoginWithInvalidToken() throws Exception {
         when(tokenService.validate(anyString())).thenReturn(false);
 

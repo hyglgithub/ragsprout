@@ -247,13 +247,21 @@ public class KnowledgeService {
         Set<String> existing = documentRepository.listByFolderOrdered(folderId).stream()
                 .map(row -> (String) row.get("name"))
                 .collect(Collectors.toSet());
-        String candidate = base + " (副本)" + ext;
+        String candidate = copyCandidate(base, " (副本)", ext);
         int index = 2;
         while (existing.contains(candidate)) {
-            candidate = base + " (副本" + index + ")" + ext;
+            candidate = copyCandidate(base, " (副本" + index + ")", ext);
             index++;
         }
         return candidate;
+    }
+
+    /** 副本名也需满足 Milvus source 的 250 字节上限：按 UTF-8 字节裁剪原文件名主体 */
+    private static String copyCandidate(String base, String suffix, String ext) {
+        int extBytes = ext.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        int suffixBytes = suffix.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        int budget = Math.max(0, 250 - extBytes - suffixBytes);
+        return com.ragsprout.agent.util.TextUtil.truncateUtf8(base, budget) + suffix + ext;
     }
 
     private boolean deleteChunksQuietly(String docId) {

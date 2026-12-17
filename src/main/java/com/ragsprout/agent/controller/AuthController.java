@@ -26,9 +26,10 @@ public class AuthController {
     private final ApiKeyConfig apiKeyConfig;
 
     /** 登录/校验成功后写入 HttpOnly Cookie，供浏览器原生请求（图片、预览链接）携带 */
-    private static String authCookie(String token) {
+    private static String authCookie(String token, boolean secure) {
         return ResponseCookie.from(AUTH_COOKIE, token)
                 .httpOnly(true)
+                .secure(secure)
                 .path("/")
                 .sameSite("Lax")
                 .maxAge(Duration.ofDays(30))
@@ -38,10 +39,11 @@ public class AuthController {
 
     @PostMapping("/login")
     @Operation(summary = "Login with API token")
-    public ResponseEntity<Map<String, String>> login(@RequestBody LoginRequest request) {
+    public ResponseEntity<Map<String, String>> login(@RequestBody LoginRequest request,
+                                                     jakarta.servlet.http.HttpServletRequest httpRequest) {
         if (tokenService.validate(request.getToken())) {
             return ResponseEntity.ok()
-                    .header(HttpHeaders.SET_COOKIE, authCookie(request.getToken()))
+                    .header(HttpHeaders.SET_COOKIE, authCookie(request.getToken(), httpRequest.isSecure()))
                     .body(Map.of("message", "OK"));
         }
         return ResponseEntity.status(401).body(Map.of("errorCode", "INVALID_TOKEN", "errorMessage", "Invalid token"));
@@ -51,14 +53,15 @@ public class AuthController {
     @Operation(summary = "Check authentication status")
     public ResponseEntity<Map<String, Object>> status(
             @RequestHeader(value = "X-API-Key", required = false) String apiKey,
-            @CookieValue(value = AUTH_COOKIE, required = false) String cookieToken) {
+            @CookieValue(value = AUTH_COOKIE, required = false) String cookieToken,
+            jakarta.servlet.http.HttpServletRequest httpRequest) {
         if (!apiKeyConfig.isEnabled()) {
             return ResponseEntity.ok(Map.of("authenticated", true, "authEnabled", false));
         }
         String provided = apiKey != null && !apiKey.isBlank() ? apiKey : cookieToken;
         if (tokenService.validate(provided)) {
             return ResponseEntity.ok()
-                    .header(HttpHeaders.SET_COOKIE, authCookie(provided))
+                    .header(HttpHeaders.SET_COOKIE, authCookie(provided, httpRequest.isSecure()))
                     .body(Map.of("authenticated", true, "authEnabled", true));
         }
         return ResponseEntity.status(401).body(Map.of("errorCode", "UNAUTHORIZED", "errorMessage", "Invalid or missing API key"));
