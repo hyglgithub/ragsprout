@@ -24,7 +24,7 @@ mvn spring-boot:run
 mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
-Integration tests (`RagIntegrationTest`, `EndToEndTest`) require `SILICONFLOW_API_KEY` env var and a running Milvus instance. They use `@ActiveProfiles("dev")`.
+Integration tests (`RagIntegrationTest`, `EndToEndTest`, `TestDataInitializer`, `ProductionFeaturesTest`, `RagSproutApplicationTests`) run under the `test` profile (`src/test/resources/application-test.yml`): isolated SQLite file `target/ragsprout-test.db`, storage under `target/test-data/`, Milvus collection `customer_service_chunks_test` and a test auth token path — they never touch the live database/collection. Live LLM tests need `SILICONFLOW_API_KEY` (RagIntegrationTest skips via `assumeTrue` when unset); `TestDataInitializer` deletes its own `faq-001` rows.
 
 ## Required Environment
 
@@ -55,7 +55,7 @@ Streaming requests with `docIds` (chat attachments) skip intent routing and run 
 ### Key Service Boundaries
 
 - **`SiliconFlowClient`** — sole gateway to all SiliconFlow APIs (embed, chat, stream, rerank, tool calling, audio transcription). All external HTTP calls go through here via OkHttp. All non-stream calls go through `executeWithRetry()`: 408/429/5xx and network errors are retried 3 times with configurable backoff; other 4xx fail fast (`RagException.retryable`). Streaming calls retry transient failures only while no token/thinking has been emitted. Stream requests use `stream_options.include_usage` so the final chunk reports prompt/completion tokens.
-- **`MilvusClientWrapper`** — sole gateway to Milvus. Auto-creates collection with HNSW (dense) + SPARSE_INVERTED_INDEX (BM25) indexes on startup. Provides both `search()` (dense vector) and `bm25Search()` (sparse BM25 via Milvus built-in function), each with an optional filter expression. All reads use `ConsistencyLevel.STRONG`; writes do not call `flush()` (manual flush triggered Milvus's flush rate limiter and slowed uploads/deletes).
+- **`MilvusClientWrapper`** — sole gateway to Milvus. Auto-creates collection with HNSW (dense) + SPARSE_INVERTED_INDEX (BM25) indexes on startup. Provides both `search()` (dense vector) and `bm25Search()` (sparse BM25 via Milvus built-in function), each with an optional filter expression. All reads use `ConsistencyLevel.STRONG`; writes do not call `flush()` (manual flush triggered Milvus's flush rate limiter and slowed uploads/deletes). `deleteByDocId`/`queryByDocId` validate doc ids against `[A-Za-z0-9_-]{1,64}` before building `doc_id == "..."` filters (rejects other ids with `INVALID_DOC_ID`); `queryByPrimaryKey` throws `CHUNK_NOT_FOUND` (404) for missing chunks.
 - **`SessionMemoryService`** — sessions and messages persisted in SQLite (`data/ragsprout.db`, tables: `sessions`, `messages`, `documents`). `SummaryMemoryService` hydrates recent messages + the persisted summary from SQLite on cache miss, compresses older messages asynchronously (single daemon thread, per-session guard) when estimated tokens exceed `memory.tokenThreshold`, and persists the summary to `sessions.summary`. Deleting a session clears both SQLite rows (messages explicitly deleted) and the in-memory cache.
 - **`FunctionCallService`** — 2-round tool calling: send tool definitions → execute returned calls → send results back to LLM.
 
@@ -89,7 +89,7 @@ Tools implement `ToolHandler` interface (`getDefinition()` + `execute()`), regis
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/api/rag/query` | Synchronous RAG query (accepts `sessionId`) |
-| POST | `/api/rag/stream` | SSE streaming RAG query; body `{question, sessionId, thinking, search, docIds}` |
+| POST | `/api/rag/stream` | SSE streaming RAG query; body `{question, sessionId, thinking, search, docIds, replaceLastTurn, attachments}` |
 | GET | `/api/rag/health` | Health check |
 
 ### Documents (`DocumentController`)
@@ -102,9 +102,9 @@ Tools implement `ToolHandler` interface (`getDefinition()` + `execute()`), regis
 | GET | `/api/documents/{docId}/download` | Download original file |
 | GET | `/api/documents/{docId}/preview` | Inline preview (PDF) |
 | GET | `/api/documents/{docId}/chunks` | List chunks for a document |
-| POST | `/api/documents/{docId}/chunks` | Add a new chunk (text + auto-embed) |
-| PUT | `/api/documents/chunks/{milvusId}` | Update chunk text (re-embeds) |
-| DELETE | `/api/documents/chunks/{milvusId}` | Delete single chunk (requires `docId` query param) |
+| POST | `/api/documents/{docId}/chunks` | Add a new chunk (text + auto-embed); text over 8000 UTF-8 bytes returns 400 `CHUNK_TOO_LONG` |
+| PUT | `/api/documents/chunks/{milvusId}` | Update chunk text (re-embeds); validates id (`INVALID_CHUNK_ID` 400), text size and missing chunks (404); keeps the chunk's position in `chunk_order` |
+| DELETE | `/api/documents/chunks/{milvusId}` | Delete single chunk (requires `docId` query param); decrements the chunk's real `doc_id` from Milvus and removes it from `chunk_order` |
 | DELETE | `/api/documents/{docId}` | Delete document + all its chunks |
 
 Upload persists in order file → Milvus → SQLite and rolls back earlier writes if a later step fails. Embedding batches requests (`siliconflow.embedding-batch-size`, default 32). Unparseable uploads are still stored with `indexed: false` and can be recovered via reindex.
@@ -142,6 +142,8 @@ docker-compose up -d
 
 Auto-created on startup (`MilvusClientWrapper`): fields are `id` (Int64 PK, auto), `chunk_text` (VarChar 8192, analyzer enabled), `text_dense` (FloatVector 4096-dim, HNSW/COSINE), `text_sparse` (SparseFloatVector, SPARSE_INVERTED_INDEX/BM25 via built-in `bm25_fn` function), `doc_id` (VarChar 64), `source` (VarChar 256), `source_url` (VarChar 512).
 
+SQLite (`schema.sql`, migrated on startup by `SQLiteConfig`): `sessions` (with `summary`), `messages` (with `citations`, `thinking`, `thinking_seconds`, `search_results`, `attachments`), `documents`, `knowledge_folders`, and `chunk_order(doc_id, milvus_id, position)` which preserves chunk display order when an edit assigns a new Milvus primary key.
+
 ### Hybrid Search Pipeline
 
 `HybridSearchService` performs dual recall:
@@ -164,7 +166,7 @@ An optional `filterExpr` (e.g. `doc_id in ["..."]` for chat attachments) is pass
 - **Structured logging**: `logback-spring.xml` — JSON file output in prod (`logs/ragsprout.json`), console in dev. Log rotation: 100MB/30 days for JSON, 50MB/14 days for plain.
 
 ### Security
-- **Auto-token auth**: On startup, `AuthTokenService` generates a random UUID token, persists to `data/auth-token.txt`, and logs it to console. `ApiKeyAuthFilter` validates `X-API-Key` header against this token when `security.api-key.enabled=true`. Token rotates on every restart.
+- **Auto-token auth**: On startup, `AuthTokenService` generates a random UUID token, persists to `data/auth-token.txt`, and logs it to console. `ApiKeyAuthFilter` validates `X-API-Key` header (or the HttpOnly `ragsprout_token` cookie set by `/api/auth/login` and `/api/auth/status` after a valid header) against this token when `security.api-key.enabled=true`. Token rotates on every restart.
 - **Frontend auth flow**: `services/auth.ts` checks `GET /api/auth/status` on startup (skipped when `authEnabled=false`). If required, `LoginDialog` asks for the token; it is stored in localStorage and sent as `X-API-Key` on every request. Any 401 re-opens the login dialog.
 - **Filter bypass**: Static resources (`/`, `/index.html`, `/static/**`, `/assets/**`, `/favicon*`), auth endpoints (`/api/auth/login`, `/api/auth/status`), and actuator/swagger paths bypass auth.
 - **CORS**: `SecurityConfig` — configurable allowed origins per profile. Default: `*`. Prod: `${CORS_ALLOWED_ORIGINS:http://localhost:8090}`.
@@ -310,8 +312,18 @@ client-side; messages are persisted by the backend during streaming.
 - Citation sources resolve the document name from SQLite `documents` (renames are reflected).
 - `POST /api/documents/upload` returns 200 with `duplicate: true` and the existing document
   when content already exists, so chat attachments can reference an already-uploaded file.
+- `POST /api/rag/stream` accepts `replaceLastTurn: true` (regenerate / edit latest question);
+  the pipeline deletes the most recent persisted turn (SQLite `messages` + session memory)
+  before saving the new one, so refreshing no longer duplicates questions/answers.
+- `POST /api/rag/stream` accepts `attachments` metadata for the current user message;
+  it is stored in `messages.attachments` and returned by `/api/rag/sessions/{id}/messages`,
+  so attachment cards are restored after a page reload.
 - `POST /api/speech/transcribe` proxies voice recordings to SiliconFlow ASR.
-- `/@file-viewer` assets are served from `/vendor/...` (asset base URL is `/`).
+- `/@file-viewer` assets are served from `/vendor/...` (asset base URL is `/`). The knowledge
+  viewer uses a single docked top toolbar for every format (PDF internal toolbar/navigation
+  disabled), follows the app locale/theme, and resolves markdown relative image paths to
+  matching knowledge-base documents via `/api/documents/{id}/preview` (auth cookie covers
+  browser-native image requests).
 
 ## Config Properties
 
