@@ -165,6 +165,7 @@ public class DocumentController {
             if (indexed) {
                 milvusClient.insert(rows);
                 milvusInserted = true;
+                documentRepository.saveChunkOrder(docId, sortedChunkIds(docId));
             }
             int sortOrder = knowledgeService.nextTopSortOrder(targetFolderId);
             documentRepository.save(docId, fileName, source, chunkCount, fileHash, filePath, targetFolderId, sortOrder);
@@ -270,6 +271,7 @@ public class DocumentController {
                     "REINDEX_FAILED", "写入向量库失败：" + e.getMessage(), e);
         }
         documentRepository.updateChunkCount(docId, rows.size());
+        documentRepository.saveChunkOrder(docId, sortedChunkIds(docId));
         log.info("Re-indexed document {} ({} chunks, indexed={})", docId, rows.size(), true);
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -314,6 +316,7 @@ public class DocumentController {
                 restoreRows.add(row);
             }
             milvusClient.insert(restoreRows);
+            documentRepository.saveChunkOrder(docId, sortedChunkIds(docId));
             log.warn("Restored {} previous chunks for {} after failed re-index", restoreRows.size(), docId);
         } catch (Exception e) {
             log.error("Failed to restore previous chunks for {}: {}", docId, e.getMessage());
@@ -428,13 +431,39 @@ public class DocumentController {
     @GetMapping("/{docId}/chunks")
     @Operation(summary = "Get all chunks for a document")
     public ResponseEntity<Map<String, Object>> getChunks(@PathVariable String docId) {
-        // 按主键升序排列：分块按顺序批量插入，主键单调递增，可还原切片原始顺序
+        // 顺序优先使用 SQLite 记录的顺序（编辑切片会生成新主键，不能按主键推断位置），
+        // 未记录的切片按主键升序追加在后
         var results = new ArrayList<>(milvusClient.queryByDocId(docId));
-        results.sort(Comparator.comparingLong(r -> Long.parseLong(String.valueOf(r.getEntity().get("id")))));
+        Map<Long, io.milvus.v2.service.vector.response.QueryResp.QueryResult> byId =
+                new LinkedHashMap<>();
+        for (var result : results) {
+            Object rawId = result.getEntity() != null ? result.getEntity().get("id") : null;
+            if (rawId == null) {
+                continue;
+            }
+            try {
+                byId.put(Long.parseLong(String.valueOf(rawId)), result);
+            } catch (NumberFormatException ignored) {
+                // 忽略异常主键
+            }
+        }
+        List<io.milvus.v2.service.vector.response.QueryResp.QueryResult> ordered =
+                new ArrayList<>();
+        for (Long savedId : documentRepository.findChunkOrder(docId)) {
+            var result = byId.remove(savedId);
+            if (result != null) {
+                ordered.add(result);
+            }
+        }
+        List<Long> remainingIds = new ArrayList<>(byId.keySet());
+        remainingIds.sort(Long::compareTo);
+        for (Long id : remainingIds) {
+            ordered.add(byId.get(id));
+        }
 
         List<Map<String, Object>> chunks = new ArrayList<>();
-        for (int i = 0; i < results.size(); i++) {
-            var result = results.get(i);
+        for (int i = 0; i < ordered.size(); i++) {
+            var result = ordered.get(i);
             Map<String, Object> chunk = new LinkedHashMap<>();
             var entity = result.getEntity();
             chunk.put("milvusId", String.valueOf(entity.get("id")));
@@ -478,9 +507,10 @@ public class DocumentController {
         // 确认切片存在，避免重复删除导致 chunk_count 漂移；计数以切片真实归属文档为准
         Map<String, Object> entity = milvusClient.queryByPrimaryKey(id);
         milvusClient.deleteByPrimaryKey(id);
-        Object actualDocId = entity != null ? entity.get("doc_id") : null;
-        documentRepository.decrementChunkCount(
-                actualDocId != null ? String.valueOf(actualDocId) : docId);
+        String ownerDocId = entity != null && entity.get("doc_id") != null
+                ? String.valueOf(entity.get("doc_id")) : docId;
+        documentRepository.decrementChunkCount(ownerDocId);
+        documentRepository.removeChunkFromOrder(ownerDocId, id);
         return ResponseEntity.ok(Map.of("status", "ok"));
     }
 
@@ -499,9 +529,26 @@ public class DocumentController {
         }
         long id = parseChunkId(milvusId);
 
+        Map<String, Object> oldEntity = milvusClient.queryByPrimaryKey(id);
         List<double[]> embeddings = embeddingService.embedBatch(List.of(newText));
         float[] vector = toFloatArray(embeddings.get(0));
         long newId = milvusClient.updateByPrimaryKey(id, newText, vector);
+
+        // 编辑后主键变化：在原位置替换主键，保持切片显示顺序不变
+        Object oldDocId = oldEntity != null ? oldEntity.get("doc_id") : null;
+        if (oldDocId != null) {
+            String ownerDocId = String.valueOf(oldDocId);
+            List<Long> order = new ArrayList<>(documentRepository.findChunkOrder(ownerDocId));
+            if (order.isEmpty()) {
+                order = new ArrayList<>(sortedChunkIds(ownerDocId));
+            }
+            if (order.contains(id)) {
+                order.replaceAll(existing -> existing == id ? newId : existing);
+                documentRepository.saveChunkOrder(ownerDocId, order);
+            } else {
+                documentRepository.replaceChunkInOrder(ownerDocId, id, newId);
+            }
+        }
 
         Map<String, String> result = new LinkedHashMap<>();
         result.put("status", "ok");
@@ -542,8 +589,39 @@ public class DocumentController {
         milvusClient.insert(List.of(row));
 
         documentRepository.incrementChunkCount(docId);
+        // 新切片追加到文档顺序末尾
+        List<Long> existingOrder = documentRepository.findChunkOrder(docId);
+        List<Long> freshIds = new ArrayList<>();
+        for (Long currentId : sortedChunkIds(docId)) {
+            if (!existingOrder.contains(currentId)) {
+                freshIds.add(currentId);
+            }
+        }
+        documentRepository.appendChunksToOrder(docId, freshIds);
 
         return ResponseEntity.ok(Map.of("status", "ok"));
+    }
+
+    /** 查询文档当前所有切片主键，按主键升序（新插入的切片主键更大） */
+    private List<Long> sortedChunkIds(String docId) {
+        List<Long> ids = new ArrayList<>();
+        var results = milvusClient.queryByDocId(docId);
+        if (results == null) {
+            return ids;
+        }
+        for (var result : results) {
+            Object rawId = result.getEntity() != null ? result.getEntity().get("id") : null;
+            if (rawId == null) {
+                continue;
+            }
+            try {
+                ids.add(Long.parseLong(String.valueOf(rawId)));
+            } catch (NumberFormatException ignored) {
+                // 忽略异常主键
+            }
+        }
+        ids.sort(Long::compareTo);
+        return ids;
     }
 
     @DeleteMapping("/{docId}")

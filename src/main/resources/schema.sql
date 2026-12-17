@@ -38,3 +38,11 @@ CREATE TABLE IF NOT EXISTS knowledge_folders (
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- 文档切片在 Milvus 中的显示顺序：编辑切片会生成新主键，需要单独记录原始顺序
+CREATE TABLE IF NOT EXISTS chunk_order (
+    doc_id TEXT NOT NULL,
+    milvus_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (doc_id, milvus_id)
+);

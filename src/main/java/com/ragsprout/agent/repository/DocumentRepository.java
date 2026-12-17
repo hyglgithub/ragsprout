@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -135,7 +136,64 @@ public class DocumentRepository {
     }
 
     public void delete(String docId) {
+        jdbc.update("DELETE FROM chunk_order WHERE doc_id = ?", docId);
         jdbc.update("DELETE FROM documents WHERE doc_id = ?", docId);
+    }
+
+    /** 按显示顺序返回文档的 Milvus 切片主键列表（未记录过顺序的旧文档返回空列表） */
+    public List<Long> findChunkOrder(String docId) {
+        return jdbc.queryForList(
+                "SELECT milvus_id FROM chunk_order WHERE doc_id = ? ORDER BY position ASC",
+                Long.class, docId
+        );
+    }
+
+    /** 整体替换某个文档的切片顺序 */
+    public void saveChunkOrder(String docId, List<Long> milvusIds) {
+        jdbc.update("DELETE FROM chunk_order WHERE doc_id = ?", docId);
+        for (int i = 0; i < milvusIds.size(); i++) {
+            jdbc.update(
+                    "INSERT OR REPLACE INTO chunk_order (doc_id, milvus_id, position) VALUES (?, ?, ?)",
+                    docId, milvusIds.get(i), i
+            );
+        }
+    }
+
+    /** 编辑切片后主键变化：在原位置替换为新主键；若未记录顺序则不做任何事 */
+    public void replaceChunkInOrder(String docId, long oldId, long newId) {
+        List<Long> order = new ArrayList<>(findChunkOrder(docId));
+        if (order.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < order.size(); i++) {
+            if (order.get(i) == oldId) {
+                order.set(i, newId);
+                saveChunkOrder(docId, order);
+                return;
+            }
+        }
+    }
+
+    public void removeChunkFromOrder(String docId, long milvusId) {
+        List<Long> order = new ArrayList<>(findChunkOrder(docId));
+        if (order.removeIf(id -> id == milvusId)) {
+            saveChunkOrder(docId, order);
+        }
+    }
+
+    /** 追加尚未记录的新切片主键（保持已有顺序不变） */
+    public void appendChunksToOrder(String docId, List<Long> newIds) {
+        List<Long> order = new ArrayList<>(findChunkOrder(docId));
+        boolean changed = false;
+        for (Long id : newIds) {
+            if (id != null && !order.contains(id)) {
+                order.add(id);
+                changed = true;
+            }
+        }
+        if (changed || findChunkOrder(docId).isEmpty() && !order.isEmpty()) {
+            saveChunkOrder(docId, order);
+        }
     }
 
     public boolean exists(String docId) {

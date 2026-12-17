@@ -143,4 +143,67 @@ class DocumentControllerChunksTest {
         verify(milvusClient).insert(anyList());
         verify(documentRepository).incrementChunkCount("doc-A");
     }
+
+    @Test
+    void updateChunkReplacesIdInStoredOrderAtSamePosition() {
+        when(milvusClient.queryByPrimaryKey(10L)).thenReturn(entity(10L, "doc-A"));
+        when(embeddingService.embedBatch(anyList())).thenReturn(List.of(new double[]{0.1, 0.2}));
+        when(milvusClient.updateByPrimaryKey(eq(10L), eq("new text"), any(float[].class)))
+                .thenReturn(99L);
+
+        controller.updateChunk("10", Map.of("text", "new text"));
+
+        verify(documentRepository).replaceChunkInOrder("doc-A", 10L, 99L);
+    }
+
+    @Test
+    void deleteChunkRemovesIdFromStoredOrder() {
+        when(milvusClient.queryByPrimaryKey(10L)).thenReturn(entity(10L, "doc-A"));
+
+        controller.deleteChunk("10", "doc-A");
+
+        verify(documentRepository).removeChunkFromOrder("doc-A", 10L);
+    }
+
+    @Test
+    void addChunkAppendsNewChunkIdsToStoredOrder() {
+        Map<String, Object> doc = new HashMap<>();
+        doc.put("doc_id", "doc-A");
+        doc.put("name", "notes.md");
+        when(knowledgeService.requireDocument("doc-A")).thenReturn(doc);
+        when(embeddingService.embedBatch(anyList())).thenReturn(List.of(new double[]{0.1, 0.2}));
+        when(documentRepository.findChunkOrder("doc-A")).thenReturn(List.of(1L, 2L));
+        when(milvusClient.queryByDocId("doc-A"))
+                .thenReturn(List.of(queryResult(2L, "doc-A"), queryResult(3L, "doc-A")));
+
+        controller.addChunk("doc-A", Map.of("text", "hello"));
+
+        verify(documentRepository).appendChunksToOrder("doc-A", List.of(3L));
+    }
+
+    @Test
+    void getChunksOrdersByStoredChunkOrderThenRemainingIds() {
+        when(milvusClient.queryByDocId("doc-A")).thenReturn(List.of(
+                queryResult(9L, "doc-A"), queryResult(5L, "doc-A"), queryResult(7L, "doc-A")));
+        when(documentRepository.findChunkOrder("doc-A")).thenReturn(List.of(9L, 5L));
+
+        ResponseEntity<Map<String, Object>> response = controller.getChunks("doc-A");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> chunks = (List<Map<String, Object>>) response.getBody().get("chunks");
+        assertEquals(List.of("9", "5", "7"), chunks.stream().map(c -> c.get("milvusId")).toList());
+        assertEquals(0, chunks.get(0).get("chunkIndex"));
+        assertEquals(2, chunks.get(2).get("chunkIndex"));
+    }
+
+    private static io.milvus.v2.service.vector.response.QueryResp.QueryResult queryResult(long id, String docId) {
+        Map<String, Object> entity = new HashMap<>();
+        entity.put("id", id);
+        entity.put("doc_id", docId);
+        entity.put("chunk_text", "chunk-" + id);
+        entity.put("source", "doc.md");
+        return io.milvus.v2.service.vector.response.QueryResp.QueryResult.builder()
+                .entity(entity)
+                .build();
+    }
 }
