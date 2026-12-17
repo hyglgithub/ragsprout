@@ -54,7 +54,7 @@ Streaming requests with `docIds` (chat attachments) skip intent routing and run 
 
 ### Key Service Boundaries
 
-- **`SiliconFlowClient`** — sole gateway to all SiliconFlow APIs (embed, chat, stream, rerank, tool calling, audio transcription). All external HTTP calls go through here via OkHttp. All non-stream calls go through `executeWithRetry()`: 408/429/5xx and network errors are retried 3 times with configurable backoff; other 4xx fail fast (`RagException.retryable`). Streaming calls retry transient failures only while no token/thinking has been emitted. Stream requests use `stream_options.include_usage` so the final chunk reports prompt/completion tokens.
+- **`SiliconFlowClient`** — sole gateway to all SiliconFlow APIs (embed, chat, stream, rerank, tool calling, audio transcription, image vision). All external HTTP calls go through here via OkHttp. All non-stream calls go through `executeWithRetry()`: 408/429/5xx and network errors are retried 3 times with configurable backoff; other 4xx fail fast (`RagException.retryable`). Streaming calls retry transient failures only while no token/thinking has been emitted. Stream requests use `stream_options.include_usage` so the final chunk reports prompt/completion tokens. `vision()` posts OpenAI-compatible multimodal `content` (`image_url` data URL + text prompt) to `/chat/completions`.
 - **`MilvusClientWrapper`** — sole gateway to Milvus. Auto-creates collection with HNSW (dense) + SPARSE_INVERTED_INDEX (BM25) indexes on startup. Provides both `search()` (dense vector) and `bm25Search()` (sparse BM25 via Milvus built-in function), each with an optional filter expression. All reads use `ConsistencyLevel.STRONG`; writes do not call `flush()` (manual flush triggered Milvus's flush rate limiter and slowed uploads/deletes). `deleteByDocId`/`queryByDocId` validate doc ids against `[A-Za-z0-9_-]{1,64}` before building `doc_id == "..."` filters (rejects other ids with `INVALID_DOC_ID`); `queryByPrimaryKey` throws `CHUNK_NOT_FOUND` (404) for missing chunks.
 - **`SessionMemoryService`** — sessions and messages persisted in SQLite (`data/ragsprout.db`, tables: `sessions`, `messages`, `documents`). `SummaryMemoryService` hydrates recent messages + the persisted summary from SQLite on cache miss, compresses older messages asynchronously (single daemon thread, per-session guard) when estimated tokens exceed `memory.tokenThreshold`, and persists the summary to `sessions.summary`. Deleting a session clears both SQLite rows (messages explicitly deleted) and the in-memory cache.
 - **`FunctionCallService`** — 2-round tool calling: send tool definitions → execute returned calls → send results back to LLM.
@@ -65,11 +65,22 @@ Tools implement `ToolHandler` interface (`getDefinition()` + `execute()`), regis
 
 `FunctionCallService.chatWithTools()` checks `!config.isEnabled()` — when `enabled` is `false`, tool calling is skipped (falls back to plain chat). With the default `tool.enabled: true`, tool calling is active.
 
-### Document Chunking
+### Document Parsing & Chunking
 
-`ChunkService` dispatches between two chunking strategies based on MIME type:
-- **Markdown** (`text/markdown`, `text/x-markdown`, `text/x-web-markdown`): `TextUtil.markdownChunk()` — tree-based hierarchical splitting by heading level (h1→h2→h3→h4). Each chunk carries all parent headings as prefix. Content under a heading is never split mid-sentence.
+`DocumentServiceImpl.parseDocument()` dispatches before Tika: `StructuredDocumentParser` (by extension) → image recognition → Tika `AutoDetectParser` (10MB handler).
+
+- **Spreadsheets** (`xlsx`, `xlsm`, `xltx`, `xltm`, `xls`) — POI `WorkbookFactory` with `DataFormatter` + `FormulaEvaluator`; every non-empty sheet becomes a `## <sheet>` Markdown pipe table. The first row is detected as header heuristically, otherwise columns are named `列N` and the first row stays as data; duplicate/blank headers get cleaned. Caps: 2000 non-empty rows per sheet, 100 columns, ~600k chars total, with a truncation note. First non-default sheet name is stored as `suggestedTitle`.
+- **CSV/TSV** — RFC 4180-style parser (quoted cells, escaped quotes, embedded newlines), delimiter sniffing (`,`, `\t`, `;`), UTF-8/UTF-16 BOM + strict UTF-8 → GB18030 fallback; output is a `# <fileName>` + Markdown table. Single-column files fall back to plain text.
+- **DOCX** (`docx`, `docm`, `dotx`) — POI XWPF: heading styles/outline levels become Markdown `#`–`####`, list paragraphs `- `, tables Markdown tables; `suggestedTitle` from core title or first heading; parse failures fall back to Tika.
+- **Legacy text** (`txt`, `md`, `markdown`, `log`) — non-UTF-8 bytes are decoded strictly as GB18030 instead of producing mojibake.
+- **Images** (`png`, `jpg`, `jpeg`, `webp`, `gif`, `bmp`, `tif`, `tiff`, by extension or magic bytes) — `ImageRecognitionService` calls `SiliconFlowClient.vision()` with multimodal model `siliconflow.vision-model` (default `Qwen/Qwen3-VL-8B-Instruct`); images larger than 1600px or 4MB are downscaled/JPEG-encoded first. The prompt returns `标题 / 描述 / 文字`; description + OCR text becomes `text/plain` chunks prefixed `图片文件：<name>`, and `标题` becomes `suggestedTitle`. Disabled/failed recognition returns a failure with a sanitized reason (never leaks upstream response body).
+- **Others** — Tika.
+
+`ChunkService` chooses chunking by MIME type:
+- **Markdown** (`text/markdown`, `text/x-markdown`, `text/x-web-markdown`, plus all structured parser outputs): `TextUtil.markdownChunk()` — section tree by heading level (h1→h4). Each heading's own body is emitted as its own chunk with ancestor heading prefixes; child sections recurse separately (no subtree merging, which previously duplicated parent headings and dropped newlines). Markdown tables inside long bodies split in row batches repeating parent headings, table header and separator row, keeping rows intact (an oversized single row splits into header-prefixed pieces). Fenced code blocks (``` / ~~~) are not parsed as headings. Non-table text keeps sentence/paragraph boundaries.
 - **All other types**: `TextUtil.recursiveChunk()` — recursive character splitting with separators (`\n\n`, `\n`, `。`, `.`, `!`, `?`).
+
+**Auto-title** — `DocumentTitleService.resolveName()` renames the document display name (SQLite `name`, Milvus `source`, uploaded structured heading) when the uploaded filename base is a generic default (`IMG_*`, `微信图片_*`, `Screenshot ...`, `新建 Microsoft Word 文档`, `未命名`, `Sheet1`, timestamp/hash names, etc.) and there is a valid title: `suggestedTitle` from parser/image recognition, or the first Markdown heading. The upload response then includes `originalName` and `autoRenamed: true`; sanitization strips filesystem-invalid characters and bounds the name to 60 chars / 250 UTF-8 bytes. Stored file names stay `docId + ext`.
 
 ### Exception Model
 
@@ -97,7 +108,7 @@ Tools implement `ToolHandler` interface (`getDefinition()` + `execute()`), regis
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/documents` | List all documents |
-| POST | `/api/documents/upload` | Upload document (multipart, triggers chunking + embedding); duplicate content returns 200 with the existing document (`duplicate: true`) |
+| POST | `/api/documents/upload` | Upload document (multipart; structured parsing / image OCR, chunking + embedding); duplicate content returns 200 with the existing document (`duplicate: true`); generic filenames auto-rename and return `autoRenamed: true` + `originalName` |
 | POST | `/api/documents/{docId}/reindex` | Re-parse stored file, re-chunk, re-embed and replace Milvus chunks (restores old chunks if insert fails) |
 | GET | `/api/documents/{docId}/download` | Download original file |
 | GET | `/api/documents/{docId}/preview` | Inline preview (PDF) |
@@ -173,7 +184,7 @@ An optional `filterExpr` (e.g. `doc_id in ["..."]` for chat attachments) is pass
 - **Request logging**: `RequestLoggingFilter` — generates/propagates `X-Correlation-Id`, logs request/response timing.
 
 ### Performance
-- **Retry logic**: `SiliconFlowClient.executeWithRetry()` — exponential backoff starting at `siliconflow.retry-base-delay-ms` (default 1000ms, 1x/2x/4x) on all LLM calls (`embed`, all `chat` overloads, `chatWithMessages`, `chatWithTools`, `rerank`, `transcribe`). Retries 408/429/5xx and I/O errors; 400/401/403/404 fail fast. Streaming calls retry transient failures up to 3 times only before any token/thinking is emitted.
+- **Retry logic**: `SiliconFlowClient.executeWithRetry()` — exponential backoff starting at `siliconflow.retry-base-delay-ms` (default 1000ms, 1x/2x/4x) on all LLM calls (`embed`, all `chat` overloads, `chatWithMessages`, `chatWithTools`, `rerank`, `transcribe`, `vision`). Retries 408/429/5xx and I/O errors; 400/401/403/404 fail fast. Streaming calls retry transient failures up to 3 times only before any token/thinking is emitted.
 - **Token usage**: stream requests include `stream_options.include_usage`; `RagResponse.usage` carries prompt/completion/total tokens and `RagPipeline` logs per-turn usage.
 - **Error surface**: SSE `error` events map raw upstream failures (429/401/5xx/truncated stream/timeout) to concise Chinese messages and log the original exception.
 - **SSE timeout**: configurable via `rag.stream-timeout-ms` (default 300000).
@@ -285,12 +296,15 @@ client-side; messages are persisted by the backend during streaming.
   streamed as `search` events and rendered with the chat-demo source panel), citations,
   session list/history/rename/delete + session search, knowledge base upload / rename /
   move / copy / delete / chunk editing / re-index, unindexed badge + context-menu
-  re-index action, chat attachments uploaded to the knowledge base and scoped retrieval
-  via `docIds`, voice input (recorded WAV uploaded to `/api/speech/transcribe`),
-  auth login, read aloud (browser TTS), history export, theme/language/voice settings.
+  re-index action, image documents indexed through vision OCR and shown with chunk
+  count / chunk manager / re-index like other docs, auto-title toast
+  (`knowledgeUploadAutoRenamed`), chat attachments uploaded to the knowledge base and
+  scoped retrieval via `docIds`, voice input (recorded WAV uploaded to
+  `/api/speech/transcribe`), auth login, read aloud (browser TTS), history export,
+  theme/language/voice settings.
 - **Not wired**: history import (the button is disabled with an explanation; export
-  works), images attached in chat remain local-only (backend cannot extract text from
-  images).
+  works), images attached in chat remain local-only (chat attachment uploads skip
+  vision; images must be uploaded to the knowledge base page to be OCR-indexed).
 
 ### Backend Additions for the Frontend
 
@@ -331,7 +345,7 @@ client-side; messages are persisted by the backend during streaming.
 
 All `@ConfigurationProperties` classes under `config/` are auto-registered via `@ConfigurationPropertiesScan` on the application class. No `@Component` or `@EnableConfigurationProperties` needed on individual config classes — just `@Data` + `@ConfigurationProperties`.
 
-- `siliconflow.*` — API key, base URL, model names (chat/embedding/reranker/transcription), streamMaxTokens (2048), thinkingMaxTokens (8192), embeddingBatchSize (32), retryBaseDelayMs (1000)
+- `siliconflow.*` — API key, base URL, model names (chat/embedding/reranker/transcription/vision), streamMaxTokens (2048), thinkingMaxTokens (8192), embeddingBatchSize (32), retryBaseDelayMs (1000), visionEnabled (true), visionModel (`Qwen/Qwen3-VL-8B-Instruct`), visionMaxTokens (1024)
 - `milvus.*` — host, port, collection name, vector dimension
 - `rag.*` — chunk size/overlap, top-k, denseRecallTopK, sparseRecallTopK, rrfK, rerankCandidateTopK (30), streamTimeoutMs (300000)
 - `memory.*` — maxRounds, tokenThreshold, sessionTimeoutMinutes
