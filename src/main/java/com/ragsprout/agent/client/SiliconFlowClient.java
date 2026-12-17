@@ -520,6 +520,76 @@ public class SiliconFlowClient {
         }, "transcribe");
     }
 
+    /**
+     * 多模态图片理解：发送 data URL 图片与文字提示，返回模型纯文本回复。
+     */
+    public String vision(String systemPrompt, String userPrompt, String imageDataUrl, String model) {
+        return executeWithRetry(() -> {
+            JsonObject requestBody = new JsonObject();
+            requestBody.addProperty("model",
+                    model != null && !model.isBlank() ? model : config.getVisionModel());
+            requestBody.addProperty("temperature", 0.2);
+            requestBody.addProperty("max_tokens",
+                    config.getVisionMaxTokens() > 0 ? config.getVisionMaxTokens() : 1024);
+            requestBody.addProperty("stream", false);
+
+            JsonArray messages = new JsonArray();
+            if (systemPrompt != null && !systemPrompt.isEmpty()) {
+                JsonObject sysMsg = new JsonObject();
+                sysMsg.addProperty("role", "system");
+                sysMsg.addProperty("content", systemPrompt);
+                messages.add(sysMsg);
+            }
+            JsonObject userMsg = new JsonObject();
+            userMsg.addProperty("role", "user");
+            JsonArray content = new JsonArray();
+            JsonObject imagePart = new JsonObject();
+            imagePart.addProperty("type", "image_url");
+            JsonObject imageUrl = new JsonObject();
+            imageUrl.addProperty("url", imageDataUrl);
+            imagePart.add("image_url", imageUrl);
+            content.add(imagePart);
+            JsonObject textPart = new JsonObject();
+            textPart.addProperty("type", "text");
+            textPart.addProperty("text", userPrompt != null ? userPrompt : "");
+            content.add(textPart);
+            userMsg.add("content", content);
+            messages.add(userMsg);
+            requestBody.add("messages", messages);
+
+            Request request = new Request.Builder()
+                    .url(config.getBaseUrl() + "/chat/completions")
+                    .addHeader("Authorization", "Bearer " + config.getApiKey())
+                    .addHeader("Content-Type", "application/json")
+                    .post(RequestBody.create(
+                            gson.toJson(requestBody),
+                            MediaType.parse("application/json")))
+                    .build();
+
+            try (Response response = httpClient.newCall(request).execute()) {
+                if (!response.isSuccessful()) {
+                    String errorBody = response.body() != null ? response.body().string() : "no body";
+                    throw new RagException.GenerationException(
+                            "Vision API failed: HTTP " + response.code() + " - " + errorBody,
+                            isRetryableStatus(response.code()));
+                }
+                String responseBody = response.body().string();
+                JsonObject json = gson.fromJson(responseBody, JsonObject.class);
+                JsonArray choices = json.getAsJsonArray("choices");
+                if (choices == null || choices.isEmpty()) {
+                    return "";
+                }
+                JsonObject message = choices.get(0).getAsJsonObject().getAsJsonObject("message");
+                if (message == null || !message.has("content") || message.get("content").isJsonNull()) {
+                    return "";
+                }
+                return message.get("content").getAsString();
+            } catch (IOException e) {
+                throw new RagException.GenerationException("Vision API call failed", e);
+            }
+        }, "vision");
+    }
+
     public List<RerankResult> rerank(String query, List<String> documents, int topN) {
         return executeWithRetry(() -> {
             JsonObject requestBody = new JsonObject();

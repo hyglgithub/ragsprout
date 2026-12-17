@@ -11,6 +11,7 @@ import org.apache.tika.parser.AutoDetectParser;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.Parser;
 import org.apache.tika.sax.BodyContentHandler;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Slf4j
@@ -32,6 +34,17 @@ public class DocumentServiceImpl implements DocumentService {
     private final Tika tika = new Tika();
     private final Parser parser = new AutoDetectParser();
     private final StructuredDocumentParser structuredParser = new StructuredDocumentParser();
+    private final ImageRecognitionService imageRecognitionService;
+
+    @Autowired
+    public DocumentServiceImpl(ImageRecognitionService imageRecognitionService) {
+        this.imageRecognitionService = imageRecognitionService;
+    }
+
+    /** 单元测试或无 Spring 场景：不启用图片识别，图片交由 Tika 处理 */
+    public DocumentServiceImpl() {
+        this(null);
+    }
 
     @Override
     public ParseResult parseFile(MultipartFile file) {
@@ -57,6 +70,10 @@ public class DocumentServiceImpl implements DocumentService {
         ParseResult structured = structuredParser.parse(fileName, content);
         if (structured != null) {
             return structured;
+        }
+
+        if (imageRecognitionService != null && ImageRecognitionService.detectMime(fileName, content) != null) {
+            return parseImage(fileName, content);
         }
 
         try {
@@ -96,6 +113,37 @@ public class DocumentServiceImpl implements DocumentService {
         } catch (Exception e) {
             log.error("Unexpected error parsing file: {}", fileName, e);
             return ParseResult.failure("Unexpected error: " + e.getMessage());
+        }
+    }
+
+    /** 图片文档：用多模态模型生成描述 + OCR 文本，作为可检索内容 */
+    private ParseResult parseImage(String fileName, byte[] content) {
+        try {
+            ImageRecognitionService.ImageDescription description =
+                    imageRecognitionService.describe(content, fileName);
+            if (description == null || description.text() == null || description.text().isBlank()) {
+                return ParseResult.failure("图片内容识别结果为空");
+            }
+            Map<String, String> metadata = new LinkedHashMap<>();
+            metadata.put("parser", "image");
+            if (description.title() != null && !description.title().isBlank()) {
+                metadata.put("suggestedTitle", description.title());
+            }
+            return ParseResult.success("text/plain", description.text(), metadata);
+        } catch (Exception e) {
+            log.warn("Image recognition failed for {}: {}", fileName, e.getMessage());
+            String message = e.getMessage();
+            String reason;
+            if (e instanceof RagException && message != null && !message.isBlank()
+                    && !message.contains("HTTP") && !message.contains("Vision API")) {
+                reason = message;
+            } else {
+                reason = "图片识别服务暂不可用，请稍后重试";
+            }
+            if (!reason.contains("图片")) {
+                reason = "图片内容识别失败：" + reason;
+            }
+            return ParseResult.failure(reason);
         }
     }
 

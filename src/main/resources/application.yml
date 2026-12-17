@@ -32,6 +32,9 @@ siliconflow:
   embedding-batch-size: 32
   retry-base-delay-ms: 1000
   transcription-model: FunAudioLLM/SenseVoiceSmall
+  vision-enabled: true
+  vision-model: Qwen/Qwen3-VL-8B-Instruct
+  vision-max-tokens: 1024
 
 # Milvus Configuration
 milvus:

@@ -21,4 +21,10 @@ public class SiliconFlowConfig {
     private long retryBaseDelayMs = 1000;
     /** 语音转写模型（SiliconFlow /audio/transcriptions） */
     private String transcriptionModel = "FunAudioLLM/SenseVoiceSmall";
+    /** 图片内容识别（多模态）开关；关闭后图片文档不生成描述文本 */
+    private boolean visionEnabled = true;
+    /** 图片识别模型（SiliconFlow 多模态对话模型） */
+    private String visionModel = "Qwen/Qwen3-VL-8B-Instruct";
+    /** 图片识别输出 token 上限 */
+    private int visionMaxTokens = 1024;
 }
