@@ -51,7 +51,8 @@ export const zh = {
   later: '稍后',
   historyImportUnsupported: '当前版本暂不支持导入历史记录，导出功能可正常使用。',
   deleteSessionModalContentTitle: '永久删除对话',
-  deleteSessionWithFilesDescription: '删除后，该对话及其中上传的文件将不可恢复。确认删除吗？',
+  deleteSessionWithFilesDescription:
+    '删除后，该对话记录将不可恢复；已上传到知识库的文档会保留在知识库中。确认删除吗？',
   cancel: '取消',
   delete: '删除',
   sessionItemMenuRenameOption: '重命名',
@@ -105,6 +106,7 @@ export const zh = {
   commonNetworkErrorToast: '网络异常，请检查你的网络状况',
   replyInvalidApiKey: '访问令牌无效或已失效，请更换后重试',
   replyInsufficientBalance: '模型服务账户余额不足，请检查 SiliconFlow 账户后重试',
+  replyStopped: '已停止生成',
   replyRateLimited: '请求过于频繁，请稍后再试',
   completionServerBusyToast: '服务器繁忙，请稍后再试',
   unknownError: '未知错误',

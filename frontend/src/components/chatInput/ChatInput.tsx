@@ -278,6 +278,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
               className={clsx(styles.sendButton, !canSend && styles.disabled)}
               aria-label={t('send')}
               aria-disabled={!canSend}
+              disabled={!canSend}
               onClick={send}
             >
               <IconSendOutline16 />

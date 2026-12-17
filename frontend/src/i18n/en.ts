@@ -58,7 +58,7 @@ export const en = {
     'Importing history is not available in this version. Export still works.',
   deleteSessionModalContentTitle: 'Delete chat?',
   deleteSessionWithFilesDescription:
-    'This chat and its uploaded files will be permanently deleted and cannot be recovered. Delete this chat?',
+    'Deleting this chat permanently removes the conversation. Documents already uploaded to the knowledge base are kept. Delete this chat?',
   cancel: 'Cancel',
   delete: 'Delete',
   sessionItemMenuRenameOption: 'Rename',
@@ -113,6 +113,7 @@ export const en = {
   replyInvalidApiKey:
     'The access token is invalid or expired. Please replace it and try again.',
   replyInsufficientBalance: 'The model service account balance is insufficient. Please check your SiliconFlow account.',
+  replyStopped: 'Generation stopped',
   replyRateLimited: 'Too many requests. Please try again later.',
   completionServerBusyToast: 'Server busy, please try again later.',
   unknownError: 'Unknown error',

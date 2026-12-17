@@ -49,6 +49,13 @@ export const describeReply = (reply: AssistantMessage): Notice | null => {
   if (reply.status === 'error' && template) {
     return { text: template }
   }
+  // 思考阶段被停止且没有任何正文时，明确提示已停止，避免只剩空白气泡
+  if (reply.status === 'stopped' && !template) {
+    const hasText = reply.blocks.some((block) => block.type === 'text' && block.text.trim())
+    if (!hasText) {
+      return { text: translate('replyStopped') }
+    }
+  }
   if (reply.stopReason === 'refusal') {
     // 导入的拒绝回复优先展示归档中的模板，普通正文仍不可展示。
     return { text: template || translate('replyRefused'), presentation: 'response' }

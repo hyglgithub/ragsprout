@@ -4,9 +4,15 @@ import { mountViewer, type ViewerController } from '@file-viewer/core/browser'
 import { useTheme } from '../../app/theme.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
-import { fetchKnowledgeFile, type KnowledgeDoc } from '../../services/api/knowledge.js'
+import { request } from '../../services/api/client.js'
+import {
+  fetchKnowledgeFile,
+  fetchKnowledgeTree,
+  type KnowledgeDoc,
+} from '../../services/api/knowledge.js'
 import { useSettings } from '../../services/settings.js'
 import { showToast } from '../base/toastState.js'
+import { useKnowledgeStore } from './knowledgeStore.js'
 import styles from './DocumentViewer.module.css'
 
 const SHELL_CLASS = 'litedocs-shell'
@@ -102,6 +108,83 @@ const styleViewerShell = (container: HTMLElement) => {
   root.append(style)
 }
 
+const IMAGE_MD_PATTERN = /!\[([^\]]*)\]\(([^)\s]+)(\s+"[^"]*")?\)/g
+
+/**
+ * Markdown 中的相对图片路径（如 README 里的 ![](./页面图.png)）在查看器里会按站点根解析导致 404。
+ * 这里按文件名在知识库中查找对应文档，通过鉴权请求取回内容并替换为 blob URL。
+ */
+const resolveRelativeMarkdownImages = async (
+  file: File,
+  name: string,
+  objectUrls: string[]
+): Promise<File> => {
+  if (!/\.(md|markdown)$/i.test(name)) {
+    return file
+  }
+  let text: string
+  try {
+    text = await file.text()
+  } catch {
+    return file
+  }
+  const targets = new Set<string>()
+  for (const match of text.matchAll(IMAGE_MD_PATTERN)) {
+    const target = match[2]
+    if (target && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(target)) {
+      targets.add(target)
+    }
+  }
+  if (targets.size === 0) {
+    return file
+  }
+  let tree = useKnowledgeStore.getState().tree
+  if (!tree) {
+    try {
+      tree = await fetchKnowledgeTree()
+    } catch {
+      return file
+    }
+  }
+  if (!tree) {
+    return file
+  }
+  const docs = [...tree.folders.flatMap((folder) => folder.documents), ...tree.rootDocuments]
+  const replacements = new Map<string, string>()
+  for (const target of targets) {
+    const clean = decodeURIComponent(target.split('#')[0].split('?')[0] ?? '')
+    const base = clean.slice(clean.lastIndexOf('/') + 1)
+    const match =
+      docs.find((item) => item.name === base || item.name === clean) ??
+      docs.find((item) => item.name.toLowerCase() === base.toLowerCase())
+    if (!match) {
+      continue
+    }
+    try {
+      const response = await request(`/api/documents/${encodeURIComponent(match.id)}/preview`, {
+        method: 'GET',
+      })
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      objectUrls.push(url)
+      replacements.set(target, url)
+    } catch {
+      // 读取失败时保留原始引用
+    }
+  }
+  if (replacements.size === 0) {
+    return file
+  }
+  const rewritten = text.replace(
+    IMAGE_MD_PATTERN,
+    (whole, alt: string, target: string, title?: string) => {
+      const url = replacements.get(target)
+      return url ? `![${alt}](${url}${title ?? ''})` : whole
+    }
+  )
+  return new File([rewritten], name, { type: file.type || 'text/markdown' })
+}
+
 export const DocumentViewer = ({ doc }: { doc: KnowledgeDoc }) => {
   const t = useTranslate()
   const theme = useTheme()
@@ -120,6 +203,7 @@ export const DocumentViewer = ({ doc }: { doc: KnowledgeDoc }) => {
 
     let cancelled = false
     let controller: ViewerController | null = null
+    const objectUrls: string[] = []
 
     const notifyError = (cause: unknown) => {
       showToast(cause instanceof Error && cause.message ? cause.message : t('knowledgeUnknownError'))
@@ -129,6 +213,7 @@ export const DocumentViewer = ({ doc }: { doc: KnowledgeDoc }) => {
       let file: File
       try {
         file = await fetchKnowledgeFile({ id, name })
+        file = await resolveRelativeMarkdownImages(file, name, objectUrls)
       } catch (cause) {
         if (!cancelled) {
           notifyError(cause)
@@ -195,6 +280,7 @@ export const DocumentViewer = ({ doc }: { doc: KnowledgeDoc }) => {
       controller?.destroy()
       controller = null
       container.innerHTML = ''
+      objectUrls.forEach((url) => URL.revokeObjectURL(url))
     }
   }, [id, name, theme, t, locale, isMobile, isPdf])
 
