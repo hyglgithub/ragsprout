@@ -59,6 +59,40 @@ class MilvusClientWrapperTest {
     }
 
     @Test
+    void deleteByDocIdRejectsMaliciousDocIdBeforeCallingMilvus() {
+        com.ragsprout.agent.exception.RagException ex = assertThrows(
+                com.ragsprout.agent.exception.RagException.class,
+                () -> wrapper.deleteByDocId("x\" or doc_id >= \""));
+
+        assertEquals("INVALID_DOC_ID", ex.getErrorCode());
+        verify(client, never()).delete(any(DeleteReq.class));
+    }
+
+    @Test
+    void queryByDocIdRejectsMaliciousDocIdBeforeCallingMilvus() {
+        com.ragsprout.agent.exception.RagException ex = assertThrows(
+                com.ragsprout.agent.exception.RagException.class,
+                () -> wrapper.queryByDocId("x\" or doc_id >= \""));
+
+        assertEquals("INVALID_DOC_ID", ex.getErrorCode());
+        verify(client, never()).query(any(QueryReq.class));
+    }
+
+    @Test
+    void queryByDocIdUsesExactFilterForValidId() {
+        QueryResp resp = mock(QueryResp.class);
+        when(resp.getQueryResults()).thenReturn(List.of());
+        when(client.query(any(QueryReq.class))).thenReturn(resp);
+
+        wrapper.queryByDocId("11111111-2222-3333-4444-555555555555");
+
+        org.mockito.ArgumentCaptor<QueryReq> captor = org.mockito.ArgumentCaptor.forClass(QueryReq.class);
+        verify(client).query(captor.capture());
+        assertEquals("doc_id == \"11111111-2222-3333-4444-555555555555\"",
+                captor.getValue().getFilter());
+    }
+
+    @Test
     void deleteByPrimaryKeyDoesNotFlush() {
         wrapper.deleteByPrimaryKey(42L);
 

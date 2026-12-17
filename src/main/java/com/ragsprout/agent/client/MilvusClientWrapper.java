@@ -259,22 +259,35 @@ public class MilvusClientWrapper {
         searchReq.setFilter(filter);
     }
 
+    /** 文档 ID 会拼进 Milvus 过滤表达式，必须严格校验，防止表达式注入 */
+    private static final java.util.regex.Pattern SAFE_DOC_ID =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_-]{1,64}");
+
+    static String requireSafeDocId(String docId) {
+        if (docId == null || !SAFE_DOC_ID.matcher(docId).matches()) {
+            throw new RagException("INVALID_DOC_ID", "无效的文档 ID");
+        }
+        return docId;
+    }
+
     public void deleteByDocId(String docId) {
+        String safeId = requireSafeDocId(docId);
         try {
-            String expr = "doc_id == \"" + docId + "\"";
+            String expr = "doc_id == \"" + safeId + "\"";
             client.delete(DeleteReq.builder()
                     .collectionName(config.getCollectionName())
                     .filter(expr)
                     .build());
-            log.info("Deleted Milvus chunks for doc_id: {}", docId);
+            log.info("Deleted Milvus chunks for doc_id: {}", safeId);
         } catch (Exception e) {
-            throw new RagException.RetrievalException("Failed to delete chunks for doc_id: " + docId, e);
+            throw new RagException.RetrievalException("Failed to delete chunks for doc_id: " + safeId, e);
         }
     }
 
     public List<QueryResp.QueryResult> queryByDocId(String docId) {
+        String safeId = requireSafeDocId(docId);
         try {
-            String expr = "doc_id == \"" + docId + "\"";
+            String expr = "doc_id == \"" + safeId + "\"";
             QueryResp resp = client.query(QueryReq.builder()
                     .collectionName(config.getCollectionName())
                     .filter(expr)
@@ -283,7 +296,7 @@ public class MilvusClientWrapper {
                     .build());
             return resp.getQueryResults();
         } catch (Exception e) {
-            throw new RagException.RetrievalException("Failed to query chunks for doc_id: " + docId, e);
+            throw new RagException.RetrievalException("Failed to query chunks for doc_id: " + safeId, e);
         }
     }
 
