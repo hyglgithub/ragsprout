@@ -447,16 +447,40 @@ public class DocumentController {
         return ResponseEntity.ok(Map.of("chunks", chunks));
     }
 
+    /** Milvus chunk_text 是 VarChar(8192)，按 UTF-8 字节留出余量 */
+    static final int MAX_CHUNK_BYTES = 8000;
+
+    private static long parseChunkId(String raw) {
+        try {
+            return Long.parseLong(raw);
+        } catch (NumberFormatException e) {
+            throw new com.ragsprout.agent.exception.RagException("INVALID_CHUNK_ID", "无效的切片 ID");
+        }
+    }
+
+    private static boolean isChunkTooLong(String text) {
+        return text.getBytes(StandardCharsets.UTF_8).length > MAX_CHUNK_BYTES;
+    }
+
+    private static Map<String, String> chunkError(String code, String message) {
+        Map<String, String> body = new LinkedHashMap<>();
+        body.put("error", code);
+        body.put("errorMessage", message);
+        return body;
+    }
+
     @DeleteMapping("/chunks/{milvusId}")
     @Operation(summary = "Delete a single chunk")
     public ResponseEntity<Map<String, String>> deleteChunk(
             @PathVariable String milvusId,
             @RequestParam String docId) {
-        long id = Long.parseLong(milvusId);
-        // 确认切片存在，避免重复删除导致 chunk_count 漂移
-        milvusClient.queryByPrimaryKey(id);
+        long id = parseChunkId(milvusId);
+        // 确认切片存在，避免重复删除导致 chunk_count 漂移；计数以切片真实归属文档为准
+        Map<String, Object> entity = milvusClient.queryByPrimaryKey(id);
         milvusClient.deleteByPrimaryKey(id);
-        documentRepository.decrementChunkCount(docId);
+        Object actualDocId = entity != null ? entity.get("doc_id") : null;
+        documentRepository.decrementChunkCount(
+                actualDocId != null ? String.valueOf(actualDocId) : docId);
         return ResponseEntity.ok(Map.of("status", "ok"));
     }
 
@@ -467,12 +491,17 @@ public class DocumentController {
             @RequestBody Map<String, String> body) {
         String newText = body.get("text");
         if (newText == null || newText.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "text is required"));
+            return ResponseEntity.badRequest().body(chunkError("INVALID_TEXT", "text is required"));
         }
+        if (isChunkTooLong(newText)) {
+            return ResponseEntity.badRequest().body(chunkError(
+                    "CHUNK_TOO_LONG", "切片内容过长，请拆分为更短的片段"));
+        }
+        long id = parseChunkId(milvusId);
 
         List<double[]> embeddings = embeddingService.embedBatch(List.of(newText));
         float[] vector = toFloatArray(embeddings.get(0));
-        long newId = milvusClient.updateByPrimaryKey(Long.parseLong(milvusId), newText, vector);
+        long newId = milvusClient.updateByPrimaryKey(id, newText, vector);
 
         Map<String, String> result = new LinkedHashMap<>();
         result.put("status", "ok");
@@ -487,7 +516,15 @@ public class DocumentController {
             @RequestBody Map<String, String> body) {
         String text = body.get("text");
         if (text == null || text.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "text is required"));
+            Map<String, Object> error = new LinkedHashMap<>();
+            error.put("error", "text is required");
+            return ResponseEntity.badRequest().body(error);
+        }
+        if (isChunkTooLong(text)) {
+            Map<String, Object> error = new LinkedHashMap<>();
+            error.put("error", "CHUNK_TOO_LONG");
+            error.put("errorMessage", "切片内容过长，请拆分为更短的片段");
+            return ResponseEntity.badRequest().body(error);
         }
 
         Map<String, Object> document = knowledgeService.requireDocument(docId);

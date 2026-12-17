@@ -146,6 +146,33 @@ class MilvusClientWrapperTest {
     }
 
     @Test
+    void queryByPrimaryKeyThrowsChunkNotFoundForMissingChunk() {
+        QueryResp resp = mock(QueryResp.class);
+        when(resp.getQueryResults()).thenReturn(List.of());
+        when(client.query(any(QueryReq.class))).thenReturn(resp);
+
+        com.ragsprout.agent.exception.RagException ex = assertThrows(
+                com.ragsprout.agent.exception.RagException.class,
+                () -> wrapper.queryByPrimaryKey(999L));
+
+        assertEquals("CHUNK_NOT_FOUND", ex.getErrorCode());
+    }
+
+    @Test
+    void updateByPrimaryKeyRethrowsChunkNotFoundWithoutUpserting() {
+        QueryResp resp = mock(QueryResp.class);
+        when(resp.getQueryResults()).thenReturn(List.of());
+        when(client.query(any(QueryReq.class))).thenReturn(resp);
+
+        com.ragsprout.agent.exception.RagException ex = assertThrows(
+                com.ragsprout.agent.exception.RagException.class,
+                () -> wrapper.updateByPrimaryKey(999L, "new text", new float[]{0.1f}));
+
+        assertEquals("CHUNK_NOT_FOUND", ex.getErrorCode());
+        verify(client, never()).upsert(any(UpsertReq.class));
+    }
+
+    @Test
     void updateByPrimaryKeyDoesNotFlushAndReturnsNewId() {
         QueryResp queryResp = mock(QueryResp.class);
         QueryResp.QueryResult result = QueryResp.QueryResult.builder()

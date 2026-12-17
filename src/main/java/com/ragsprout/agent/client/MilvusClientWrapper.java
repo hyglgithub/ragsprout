@@ -322,10 +322,10 @@ public class MilvusClientWrapper {
                     .consistencyLevel(ConsistencyLevel.STRONG)
                     .build());
             if (resp.getQueryResults().isEmpty()) {
-                throw new RagException.RetrievalException("Chunk not found: id=" + id, null);
+                throw new RagException("CHUNK_NOT_FOUND", "切片不存在：" + id);
             }
             return resp.getQueryResults().get(0).getEntity();
-        } catch (RagException.RetrievalException e) {
+        } catch (RagException e) {
             throw e;
         } catch (Exception e) {
             throw new RagException.RetrievalException("Failed to query chunk id=" + id, e);
@@ -359,6 +359,8 @@ public class MilvusClientWrapper {
             }
             log.info("Updated Milvus chunk id={} -> newId={}", id, newId);
             return newId;
+        } catch (RagException e) {
+            throw e;
         } catch (Exception e) {
             throw new RagException.RetrievalException("Failed to update chunk id=" + id, e);
         }

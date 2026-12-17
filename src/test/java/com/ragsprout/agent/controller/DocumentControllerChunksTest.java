@@ -1,0 +1,146 @@
+package com.ragsprout.agent.controller;
+
+import com.ragsprout.agent.client.MilvusClientWrapper;
+import com.ragsprout.agent.config.RagConfig;
+import com.ragsprout.agent.exception.RagException;
+import com.ragsprout.agent.repository.DocumentRepository;
+import com.ragsprout.agent.service.document.ChunkService;
+import com.ragsprout.agent.service.document.DocumentService;
+import com.ragsprout.agent.service.document.FileStorageService;
+import com.ragsprout.agent.service.embedding.EmbeddingService;
+import com.ragsprout.agent.service.knowledge.KnowledgeSearchService;
+import com.ragsprout.agent.service.knowledge.KnowledgeService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.ResponseEntity;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class DocumentControllerChunksTest {
+
+    private MilvusClientWrapper milvusClient;
+    private DocumentRepository documentRepository;
+    private EmbeddingService embeddingService;
+    private KnowledgeService knowledgeService;
+    private DocumentController controller;
+
+    @BeforeEach
+    void setUp() {
+        DocumentService documentService = mock(DocumentService.class);
+        ChunkService chunkService = mock(ChunkService.class);
+        embeddingService = mock(EmbeddingService.class);
+        milvusClient = mock(MilvusClientWrapper.class);
+        documentRepository = mock(DocumentRepository.class);
+        FileStorageService fileStorageService = mock(FileStorageService.class);
+        knowledgeService = mock(KnowledgeService.class);
+        RagConfig ragConfig = new RagConfig();
+        controller = new DocumentController(
+                documentService, chunkService, embeddingService, milvusClient,
+                documentRepository, ragConfig, fileStorageService,
+                knowledgeService, mock(KnowledgeSearchService.class));
+    }
+
+    private Map<String, Object> entity(long id, String docId) {
+        Map<String, Object> entity = new HashMap<>();
+        entity.put("id", id);
+        entity.put("doc_id", docId);
+        entity.put("chunk_text", "text");
+        entity.put("source", "doc.md");
+        entity.put("source_url", "/knowledge/" + docId + "/chunks");
+        return entity;
+    }
+
+    @Test
+    void deleteChunkDecrementsActualDocumentFromEntityNotQueryParam() {
+        when(milvusClient.queryByPrimaryKey(10L)).thenReturn(entity(10L, "doc-A"));
+
+        ResponseEntity<Map<String, String>> response = controller.deleteChunk("10", "doc-B");
+
+        assertEquals(200, response.getStatusCode().value());
+        verify(milvusClient).deleteByPrimaryKey(10L);
+        verify(documentRepository).decrementChunkCount("doc-A");
+        verify(documentRepository, never()).decrementChunkCount("doc-B");
+    }
+
+    @Test
+    void deleteChunkRejectsNonNumericId() {
+        RagException ex = assertThrows(RagException.class,
+                () -> controller.deleteChunk("notanumber", "doc-A"));
+
+        assertEquals("INVALID_CHUNK_ID", ex.getErrorCode());
+        verify(milvusClient, never()).queryByPrimaryKey(anyLong());
+        verify(milvusClient, never()).deleteByPrimaryKey(anyLong());
+    }
+
+    @Test
+    void updateChunkRejectsNonNumericIdBeforeEmbedding() {
+        RagException ex = assertThrows(RagException.class,
+                () -> controller.updateChunk("notanumber", Map.of("text", "new text")));
+
+        assertEquals("INVALID_CHUNK_ID", ex.getErrorCode());
+        verify(embeddingService, never()).embedBatch(anyList());
+        verify(milvusClient, never()).updateByPrimaryKey(anyLong(), anyString(), any());
+    }
+
+    @Test
+    void updateChunkRejectsOversizedTextWith400() {
+        String tooLong = "汉".repeat(3000); // 9000 UTF-8 bytes
+
+        ResponseEntity<Map<String, String>> response =
+                controller.updateChunk("10", Map.of("text", tooLong));
+
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals("CHUNK_TOO_LONG", response.getBody().get("error"));
+        verify(embeddingService, never()).embedBatch(anyList());
+        verify(milvusClient, never()).updateByPrimaryKey(anyLong(), anyString(), any());
+    }
+
+    @Test
+    void addChunkRejectsOversizedTextWith400() {
+        String tooLong = "汉".repeat(3000);
+
+        ResponseEntity<Map<String, Object>> response =
+                controller.addChunk("doc-A", Map.of("text", tooLong));
+
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals("CHUNK_TOO_LONG", response.getBody().get("error"));
+        verify(embeddingService, never()).embedBatch(anyList());
+        verify(milvusClient, never()).insert(anyList());
+        verify(documentRepository, never()).incrementChunkCount(anyString());
+    }
+
+    @Test
+    void updateChunkEmbedsAndReturnsNewId() {
+        when(embeddingService.embedBatch(anyList())).thenReturn(List.of(new double[]{0.1, 0.2}));
+        when(milvusClient.updateByPrimaryKey(eq(10L), eq("new text"), any(float[].class)))
+                .thenReturn(99L);
+
+        ResponseEntity<Map<String, String>> response =
+                controller.updateChunk("10", Map.of("text", "new text"));
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("99", response.getBody().get("milvusId"));
+    }
+
+    @Test
+    void addChunkInsertsAndIncrementsChunkCount() {
+        Map<String, Object> doc = new HashMap<>();
+        doc.put("doc_id", "doc-A");
+        doc.put("name", "notes.md");
+        when(knowledgeService.requireDocument("doc-A")).thenReturn(doc);
+        when(embeddingService.embedBatch(anyList())).thenReturn(List.of(new double[]{0.1, 0.2}));
+
+        ResponseEntity<Map<String, Object>> response =
+                controller.addChunk("doc-A", Map.of("text", "hello"));
+
+        assertEquals(200, response.getStatusCode().value());
+        verify(milvusClient).insert(anyList());
+        verify(documentRepository).incrementChunkCount("doc-A");
+    }
+}
