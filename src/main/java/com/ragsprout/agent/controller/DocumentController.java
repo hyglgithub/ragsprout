@@ -78,6 +78,12 @@ public class DocumentController {
         if (source == null || source.isEmpty()) {
             source = "用户上传";
         }
+        if (fileName.length() > 255) {
+            Map<String, Object> error = new LinkedHashMap<>();
+            error.put("error", "INVALID_NAME");
+            error.put("errorMessage", "文件名不能超过 255 个字符");
+            return ResponseEntity.badRequest().body(error);
+        }
 
         log.info("Uploading document: {} (docId={}, folderId={})", fileName, docId, targetFolderId);
 

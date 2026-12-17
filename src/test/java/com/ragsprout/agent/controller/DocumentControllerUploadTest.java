@@ -105,6 +105,22 @@ class DocumentControllerUploadTest {
     }
 
     @Test
+    void rejectsOverlongFileNameWith400() {
+        String longName = "a".repeat(300) + ".txt";
+        MockMultipartFile file = new MockMultipartFile("file", longName, "text/plain",
+                "hello".getBytes(StandardCharsets.UTF_8));
+        when(documentRepository.findByHash(anyString())).thenReturn(null);
+
+        ResponseEntity<Map<String, Object>> response = controller.uploadDocument(file, null, null);
+
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals("INVALID_NAME", response.getBody().get("error"));
+        verify(fileStorageService, never()).store(anyString(), anyString(), any());
+        verify(documentRepository, never()).save(anyString(), anyString(), anyString(), anyInt(),
+                anyString(), anyString(), any(), anyInt());
+    }
+
+    @Test
     void duplicateUploadReturnsExistingDocumentWithoutSideEffects() {
         MultipartFile file = file();
         java.util.Map<String, Object> existing = new java.util.HashMap<>();
