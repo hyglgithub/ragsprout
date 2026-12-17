@@ -100,12 +100,17 @@ services:
     depends_on:
       standalone:
         condition: service_healthy
+    volumes:
+      - ragsprout-data:/app/data
+      - ragsprout-logs:/app/logs
     restart: unless-stopped
 
 volumes:
   rustfs-data:
   etcd-data:
   milvus-data:
+  ragsprout-data:
+  ragsprout-logs:
 
 networks:
   default:
