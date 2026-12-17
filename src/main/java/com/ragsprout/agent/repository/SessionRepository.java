@@ -46,15 +46,42 @@ public class SessionRepository {
 
     public void saveMessage(String sessionId, String role, String content, List<?> citations,
                             String thinking, Integer thinkingSeconds, List<?> searchResults) {
+        saveMessage(sessionId, role, content, citations, thinking, thinkingSeconds,
+                searchResults, null);
+    }
+
+    /** 保存消息；attachments 为用户消息附带的文件元数据（刷新后用于恢复附件卡片） */
+    public void saveMessage(String sessionId, String role, String content, List<?> citations,
+                            String thinking, Integer thinkingSeconds, List<?> searchResults,
+                            List<?> attachments) {
         String citationsJson = (citations != null && !citations.isEmpty())
                 ? gson.toJson(citations) : null;
         String searchResultsJson = (searchResults != null && !searchResults.isEmpty())
                 ? gson.toJson(searchResults) : null;
+        String attachmentsJson = (attachments != null && !attachments.isEmpty())
+                ? gson.toJson(attachments) : null;
         jdbc.update(
-                "INSERT INTO messages (session_id, role, content, citations, thinking, thinking_seconds, search_results) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                sessionId, role, content, citationsJson, thinking, thinkingSeconds, searchResultsJson
+                "INSERT INTO messages (session_id, role, content, citations, thinking, thinking_seconds, search_results, attachments) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                sessionId, role, content, citationsJson, thinking, thinkingSeconds,
+                searchResultsJson, attachmentsJson
         );
+    }
+
+    /**
+     * 删除会话最近一轮（最后一条 user 消息及其后的助手回复），
+     * 用于重新生成/编辑最新提问时替换旧回答，避免历史重复。
+     */
+    public boolean deleteLastTurn(String sessionId) {
+        List<Long> ids = jdbc.queryForList(
+                "SELECT id FROM messages WHERE session_id = ? AND role = 'user' ORDER BY id DESC LIMIT 1",
+                Long.class, sessionId
+        );
+        if (ids.isEmpty()) {
+            return false;
+        }
+        return jdbc.update("DELETE FROM messages WHERE session_id = ? AND id >= ?",
+                sessionId, ids.get(0)) > 0;
     }
 
     public List<Map<String, Object>> findAllSessions() {
@@ -67,7 +94,7 @@ public class SessionRepository {
 
     public List<Map<String, Object>> findMessagesBySessionId(String sessionId) {
         return jdbc.queryForList(
-                "SELECT role, content, citations, thinking, thinking_seconds, search_results, created_at FROM messages " +
+                "SELECT role, content, citations, thinking, thinking_seconds, search_results, attachments, created_at FROM messages " +
                 "WHERE session_id = ? ORDER BY id ASC",
                 sessionId
         );

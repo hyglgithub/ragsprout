@@ -269,8 +269,18 @@ public class RagPipeline {
      */
     public void executeStreaming(String question, String sessionId, boolean thinking,
                                   boolean search, List<String> docIds, StreamCallback callback) {
-        log.info("Executing streaming RAG pipeline for: {} (thinking={}, search={}, attachments={})",
-                question, thinking, search, docIds == null ? 0 : docIds.size());
+        executeStreaming(question, sessionId, thinking, search, docIds, false, null, callback);
+    }
+
+    /**
+     * 完整流式入口：docIds 限定附件检索，attachments 为随用户消息持久化的附件元数据，
+     * replaceLastTurn 为 true 时用本轮问答替换最近一轮（重新生成 / 编辑最新提问）。
+     */
+    public void executeStreaming(String question, String sessionId, boolean thinking,
+                                  boolean search, List<String> docIds, boolean replaceLastTurn,
+                                  List<?> attachments, StreamCallback callback) {
+        log.info("Executing streaming RAG pipeline for: {} (thinking={}, search={}, attachments={}, replaceLastTurn={})",
+                question, thinking, search, docIds == null ? 0 : docIds.size(), replaceLastTurn);
 
         try {
             // Step 1: Load session history
@@ -283,7 +293,7 @@ public class RagPipeline {
             // 智能搜索或带附件：显式走知识检索，跳过意图分流
             if (search || docFilter != null) {
                 handleKnowledgeIntentStreaming(question, sessionId, history, thinking, search,
-                        docFilter, callback);
+                        docFilter, replaceLastTurn, attachments, callback);
                 return;
             }
 
@@ -295,17 +305,20 @@ public class RagPipeline {
             // Step 3: Route based on intent
             switch (intentResult.getIntent()) {
                 case IntentClassifier.INTENT_CHITCHAT:
-                    handleChitchatIntentStreaming(question, sessionId, history, intentResult, callback);
+                    handleChitchatIntentStreaming(question, sessionId, history, intentResult,
+                            replaceLastTurn, attachments, callback);
                     break;
                 case IntentClassifier.INTENT_CLARIFICATION:
-                    handleClarificationIntentStreaming(question, sessionId, intentResult, callback);
+                    handleClarificationIntentStreaming(question, sessionId, intentResult,
+                            replaceLastTurn, attachments, callback);
                     break;
                 case IntentClassifier.INTENT_TOOL:
-                    handleToolIntentStreaming(question, sessionId, history, callback);
+                    handleToolIntentStreaming(question, sessionId, history,
+                            replaceLastTurn, attachments, callback);
                     break;
                 default:
                     handleKnowledgeIntentStreaming(question, sessionId, history, thinking, search,
-                            null, callback);
+                            null, replaceLastTurn, attachments, callback);
             }
 
         } catch (Exception e) {
@@ -342,6 +355,8 @@ public class RagPipeline {
                                                  boolean thinking,
                                                  boolean search,
                                                  String docFilter,
+                                                 boolean replaceLastTurn,
+                                                 List<?> attachments,
                                                  StreamCallback callback) {
         String rewrittenQuery = queryRewriter.rewrite(history, question);
         log.debug("Rewritten query: {}", rewrittenQuery);
@@ -416,6 +431,9 @@ public class RagPipeline {
                     public void onComplete(String fullContent,
                                            int promptTokens, int completionTokens) {
                         if (sessionId != null) {
+                            if (replaceLastTurn) {
+                                sessionMemoryService.removeLastTurn(sessionId);
+                            }
                             sessionMemoryService.addMessage(sessionId, "user", question);
                             sessionMemoryService.addMessage(sessionId, "assistant", fullContent);
                         }
@@ -439,7 +457,8 @@ public class RagPipeline {
                         Integer thinkingSeconds = resolveThinkingSeconds(thinkingText, thinkingWindow);
                         persistToSqlite(sessionId, question, fullContent, response.getCitations(),
                                 thinkingText, thinkingSeconds,
-                                finalSearchHits.isEmpty() ? null : finalSearchHits);
+                                finalSearchHits.isEmpty() ? null : finalSearchHits,
+                                replaceLastTurn, attachments);
                         callback.onComplete(response);
                     }
 
@@ -448,7 +467,8 @@ public class RagPipeline {
                         String thinkingText = thinkingBuffer.length() > 0
                                 ? thinkingBuffer.toString() : null;
                         persistFailedStream(sessionId, question, partialContent, thinkingText,
-                                resolveThinkingSeconds(thinkingText, thinkingWindow));
+                                resolveThinkingSeconds(thinkingText, thinkingWindow),
+                                replaceLastTurn, attachments);
                         callback.onError(e);
                     }
                 });
@@ -456,6 +476,8 @@ public class RagPipeline {
 
     private void handleToolIntentStreaming(String question, String sessionId,
                                             List<ChatMessage> history,
+                                            boolean replaceLastTurn,
+                                            List<?> attachments,
                                             StreamCallback callback) {
         String systemPrompt = promptService.getSystemPrompt();
         String summary = sessionMemoryService.getSummary(sessionId);
@@ -474,6 +496,9 @@ public class RagPipeline {
                     public void onComplete(String fullContent,
                                            int promptTokens, int completionTokens) {
                         if (sessionId != null) {
+                            if (replaceLastTurn) {
+                                sessionMemoryService.removeLastTurn(sessionId);
+                            }
                             sessionMemoryService.addMessage(sessionId, "user", question);
                             sessionMemoryService.addMessage(sessionId, "assistant", fullContent);
                         }
@@ -488,13 +513,15 @@ public class RagPipeline {
                             log.info("Tool stream completed (session={}): promptTokens={}, completionTokens={}",
                                     sessionId, promptTokens, completionTokens);
                         }
-                        persistToSqlite(sessionId, question, fullContent, response.getCitations());
+                        persistToSqlite(sessionId, question, fullContent, response.getCitations(),
+                                null, null, null, replaceLastTurn, attachments);
                         callback.onComplete(response);
                     }
 
                     @Override
                     public void onError(Exception e, String partialContent) {
-                        persistFailedStream(sessionId, question, partialContent, null, null);
+                        persistFailedStream(sessionId, question, partialContent, null, null,
+                                replaceLastTurn, attachments);
                         callback.onError(e);
                     }
                 });
@@ -503,6 +530,8 @@ public class RagPipeline {
     private void handleChitchatIntentStreaming(String question, String sessionId,
                                                 List<ChatMessage> history,
                                                 IntentClassifier.IntentResult intentResult,
+                                                boolean replaceLastTurn,
+                                                List<?> attachments,
                                                 StreamCallback callback) {
         String answer;
         if (intentResult.getReply() != null && !intentResult.getReply().isEmpty()) {
@@ -518,6 +547,9 @@ public class RagPipeline {
         }
 
         if (sessionId != null) {
+            if (replaceLastTurn) {
+                sessionMemoryService.removeLastTurn(sessionId);
+            }
             sessionMemoryService.addMessage(sessionId, "user", question);
             sessionMemoryService.addMessage(sessionId, "assistant", answer);
         }
@@ -527,13 +559,16 @@ public class RagPipeline {
         response.setSessionId(sessionId);
         response.setCitations(new ArrayList<>());
 
-        persistToSqlite(sessionId, question, answer, response.getCitations());
+        persistToSqlite(sessionId, question, answer, response.getCitations(),
+                null, null, null, replaceLastTurn, attachments);
         callback.onToken(answer);
         callback.onComplete(response);
     }
 
     private void handleClarificationIntentStreaming(String question, String sessionId,
                                                      IntentClassifier.IntentResult intentResult,
+                                                     boolean replaceLastTurn,
+                                                     List<?> attachments,
                                                      StreamCallback callback) {
         String answer;
         if (intentResult.getReply() != null && !intentResult.getReply().isEmpty()) {
@@ -550,11 +585,15 @@ public class RagPipeline {
 
         // 澄清轮次同样写入会话记忆，保证实时上下文与从 SQLite 恢复的历史一致
         if (sessionId != null) {
+            if (replaceLastTurn) {
+                sessionMemoryService.removeLastTurn(sessionId);
+            }
             sessionMemoryService.addMessage(sessionId, "user", question);
             sessionMemoryService.addMessage(sessionId, "assistant", answer);
         }
 
-        persistToSqlite(sessionId, question, answer, response.getCitations());
+        persistToSqlite(sessionId, question, answer, response.getCitations(),
+                null, null, null, replaceLastTurn, attachments);
         callback.onToken(answer);
         callback.onComplete(response);
     }
@@ -671,7 +710,7 @@ public class RagPipeline {
 
     private void persistToSqlite(String sessionId, String question, String answer,
                               java.util.List<RagResponse.CitationInfo> citations) {
-        persistToSqlite(sessionId, question, answer, citations, null, null, null);
+        persistToSqlite(sessionId, question, answer, citations, null, null, null, false, null);
     }
 
     /**
@@ -680,19 +719,33 @@ public class RagPipeline {
      */
     private void persistFailedStream(String sessionId, String question, String partialAnswer,
                                      String thinking, Integer thinkingSeconds) {
+        persistFailedStream(sessionId, question, partialAnswer, thinking, thinkingSeconds,
+                false, null);
+    }
+
+    private void persistFailedStream(String sessionId, String question, String partialAnswer,
+                                     String thinking, Integer thinkingSeconds,
+                                     boolean replaceLastTurn, List<?> attachments) {
         if (sessionId == null) {
             return;
         }
         boolean hasAnswer = partialAnswer != null && !partialAnswer.isBlank();
+        if (replaceLastTurn) {
+            sessionMemoryService.removeLastTurn(sessionId);
+        }
         sessionMemoryService.addMessage(sessionId, "user", question);
         if (hasAnswer) {
             sessionMemoryService.addMessage(sessionId, "assistant", partialAnswer);
         }
         try {
+            if (replaceLastTurn) {
+                sessionRepository.deleteLastTurn(sessionId);
+            }
             String title = question.length() > 50 ? question.substring(0, 50) + "..." : question;
             int messageCount = sessionRepository.countMessages(sessionId) + (hasAnswer ? 2 : 1);
             sessionRepository.updateSessionOnMessage(sessionId, title, messageCount);
-            sessionRepository.saveMessage(sessionId, "user", question, null);
+            sessionRepository.saveMessage(sessionId, "user", question, null,
+                    null, null, null, attachments);
             if (hasAnswer) {
                 sessionRepository.saveMessage(sessionId, "assistant", partialAnswer,
                         new ArrayList<>(), thinking, thinkingSeconds, null);
@@ -716,8 +769,24 @@ public class RagPipeline {
                               java.util.List<RagResponse.CitationInfo> citations,
                               String thinking, Integer thinkingSeconds,
                               List<SearchHit> searchResults) {
+        persistToSqlite(sessionId, question, answer, citations, thinking, thinkingSeconds,
+                searchResults, false, null);
+    }
+
+    /**
+     * 持久化问答。replaceLastTurn 为 true 时先删除最近一轮（重新生成/编辑最新提问），
+     * attachments 为随用户消息保存的附件元数据。
+     */
+    private void persistToSqlite(String sessionId, String question, String answer,
+                              java.util.List<RagResponse.CitationInfo> citations,
+                              String thinking, Integer thinkingSeconds,
+                              List<SearchHit> searchResults,
+                              boolean replaceLastTurn, List<?> attachments) {
         if (sessionId == null) return;
         try {
+            if (replaceLastTurn) {
+                sessionRepository.deleteLastTurn(sessionId);
+            }
             // Save or update session (title = first user message, truncated to 50 chars)
             String title = question.length() > 50 ? question.substring(0, 50) + "..." : question;
             // 以 SQLite 中已有消息数为基准（本轮的 user + assistant 即将写入），
@@ -725,8 +794,9 @@ public class RagPipeline {
             int messageCount = sessionRepository.countMessages(sessionId) + 2;
             sessionRepository.updateSessionOnMessage(sessionId, title, messageCount);
 
-            // Save user message
-            sessionRepository.saveMessage(sessionId, "user", question, null);
+            // Save user message（附带附件元数据）
+            sessionRepository.saveMessage(sessionId, "user", question, null,
+                    null, null, null, attachments);
 
             // Save assistant message with citations/thinking/search results
             sessionRepository.saveMessage(sessionId, "assistant", answer, citations,

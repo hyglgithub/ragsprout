@@ -15,6 +15,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -44,11 +46,11 @@ class StreamControllerTest {
     @Test
     void errorEventIsValidJsonWithEscapedMessage() throws Exception {
         doAnswer(inv -> {
-            RagPipeline.StreamCallback cb = inv.getArgument(4);
+            RagPipeline.StreamCallback cb = inv.getArgument(7);
             cb.onError(new RuntimeException("bad \"quote\"\nline2"));
             return null;
         }).when(ragPipeline).executeStreaming(anyString(), any(), anyBoolean(), anyBoolean(),
-                any(RagPipeline.StreamCallback.class));
+                any(), anyBoolean(), any(), any(RagPipeline.StreamCallback.class));
 
         MvcResult result = mockMvc.perform(post("/api/rag/stream")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -70,11 +72,11 @@ class StreamControllerTest {
     @Test
     void docIdsAreForwardedToPipeline() throws Exception {
         doAnswer(inv -> {
-            RagPipeline.StreamCallback cb = inv.getArgument(5);
+            RagPipeline.StreamCallback cb = inv.getArgument(7);
             cb.onComplete(new com.ragsprout.agent.model.RagResponse());
             return null;
         }).when(ragPipeline).executeStreaming(anyString(), any(), anyBoolean(), anyBoolean(),
-                anyList(), any(RagPipeline.StreamCallback.class));
+                any(), anyBoolean(), any(), any(RagPipeline.StreamCallback.class));
 
         MvcResult result = mockMvc.perform(post("/api/rag/stream")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -84,7 +86,36 @@ class StreamControllerTest {
         mockMvc.perform(asyncDispatch(result)).andExpect(status().isOk());
 
         verify(ragPipeline).executeStreaming(eq("q"), eq("s1"), eq(false), eq(false),
-                eq(java.util.List.of("d1", "d2")), any(RagPipeline.StreamCallback.class));
+                eq(java.util.List.of("d1", "d2")), eq(false), isNull(),
+                any(RagPipeline.StreamCallback.class));
+    }
+
+    @Test
+    void replaceLastTurnAndAttachmentsAreForwardedToPipeline() throws Exception {
+        doAnswer(inv -> {
+            RagPipeline.StreamCallback cb = inv.getArgument(7);
+            cb.onComplete(new com.ragsprout.agent.model.RagResponse());
+            return null;
+        }).when(ragPipeline).executeStreaming(anyString(), any(), anyBoolean(), anyBoolean(),
+                any(), anyBoolean(), any(), any(RagPipeline.StreamCallback.class));
+
+        MvcResult result = mockMvc.perform(post("/api/rag/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"q\",\"sessionId\":\"s1\",\"replaceLastTurn\":true,"
+                                + "\"attachments\":[{\"id\":\"a1\",\"serverId\":\"d1\",\"name\":\"notes.md\","
+                                + "\"size\":12,\"isImage\":false,\"mimeType\":\"text/markdown\"}]}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        mockMvc.perform(asyncDispatch(result)).andExpect(status().isOk());
+
+        org.mockito.ArgumentCaptor<List> attachmentsCaptor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(ragPipeline).executeStreaming(eq("q"), eq("s1"), eq(false), eq(false),
+                isNull(), eq(true), attachmentsCaptor.capture(),
+                any(RagPipeline.StreamCallback.class));
+        List<Map<String, Object>> attachments = attachmentsCaptor.getValue();
+        assertEquals(1, attachments.size());
+        assertEquals("a1", attachments.get(0).get("id"));
+        assertEquals("notes.md", attachments.get(0).get("name"));
     }
 
     @Test
@@ -123,11 +154,11 @@ class StreamControllerTest {
     @Test
     void errorEventUsesMappedMessageForUpstreamFailure() throws Exception {
         doAnswer(inv -> {
-            RagPipeline.StreamCallback cb = inv.getArgument(4);
+            RagPipeline.StreamCallback cb = inv.getArgument(7);
             cb.onError(new RuntimeException("HTTP 429: {\"message\":\"busy\"}"));
             return null;
         }).when(ragPipeline).executeStreaming(anyString(), any(), anyBoolean(), anyBoolean(),
-                any(RagPipeline.StreamCallback.class));
+                any(), anyBoolean(), any(), any(RagPipeline.StreamCallback.class));
 
         MvcResult result = mockMvc.perform(post("/api/rag/stream")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -143,14 +174,14 @@ class StreamControllerTest {
     @Test
     void tokenAndThinkingEventsPreserveLeadingSpacesViaJsonPayload() throws Exception {
         doAnswer(inv -> {
-            RagPipeline.StreamCallback cb = inv.getArgument(4);
+            RagPipeline.StreamCallback cb = inv.getArgument(7);
             cb.onThinking(" step one");
             cb.onToken(" Quantum");
             cb.onToken(" Protocol");
             cb.onComplete(new com.ragsprout.agent.model.RagResponse());
             return null;
         }).when(ragPipeline).executeStreaming(anyString(), any(), anyBoolean(), anyBoolean(),
-                any(RagPipeline.StreamCallback.class));
+                any(), anyBoolean(), any(), any(RagPipeline.StreamCallback.class));
 
         MvcResult result = mockMvc.perform(post("/api/rag/stream")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -149,4 +149,23 @@ class SummaryMemoryServiceTest {
         assertEquals("recent-q", messages.get(0).getContent());
         verify(sessionRepository, times(1)).findMessagesBySessionId("s1");
     }
+
+    @Test
+    void removeLastTurnDropsLastUserAndAssistantButKeepsEarlier() {
+        when(sessionRepository.findSummary("s1")).thenReturn(null);
+        when(sessionRepository.findMessagesBySessionId("s1")).thenReturn(List.of());
+        service = new SummaryMemoryService(config, client, sessionRepository);
+
+        service.addMessage("s1", "user", "q1");
+        service.addMessage("s1", "assistant", "a1");
+        service.addMessage("s1", "user", "q2");
+        service.addMessage("s1", "assistant", "a2");
+
+        service.removeLastTurn("s1");
+
+        List<ChatMessage> messages = service.getMessages("s1");
+        assertEquals(2, messages.size());
+        assertEquals("q1", messages.get(0).getContent());
+        assertEquals("a1", messages.get(1).getContent());
+    }
 }

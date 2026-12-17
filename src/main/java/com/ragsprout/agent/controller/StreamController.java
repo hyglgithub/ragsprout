@@ -119,23 +119,15 @@ public class StreamController {
                                 }
                             }
                         };
-                List<String> docIds = request.getDocIds();
-                if (docIds == null || docIds.isEmpty()) {
-                    ragPipeline.executeStreaming(
-                            request.getQuestion(),
-                            request.getSessionId(),
-                            Boolean.TRUE.equals(request.getThinking()),
-                            Boolean.TRUE.equals(request.getSearch()),
-                            pipelineCallback);
-                } else {
-                    ragPipeline.executeStreaming(
-                            request.getQuestion(),
-                            request.getSessionId(),
-                            Boolean.TRUE.equals(request.getThinking()),
-                            Boolean.TRUE.equals(request.getSearch()),
-                            docIds,
-                            pipelineCallback);
-                }
+                ragPipeline.executeStreaming(
+                        request.getQuestion(),
+                        request.getSessionId(),
+                        Boolean.TRUE.equals(request.getThinking()),
+                        Boolean.TRUE.equals(request.getSearch()),
+                        request.getDocIds(),
+                        Boolean.TRUE.equals(request.getReplaceLastTurn()),
+                        request.getAttachments(),
+                        pipelineCallback);
             } catch (Exception e) {
                 emitter.completeWithError(e);
             }
@@ -188,5 +180,9 @@ public class StreamController {
         private Boolean search;
         @Parameter(description = "Attached document ids; retrieval is scoped to these documents first")
         private List<String> docIds;
+        @Parameter(description = "Replace the most recent persisted turn instead of appending (regenerate / edit latest question)")
+        private Boolean replaceLastTurn;
+        @Parameter(description = "Attachment metadata persisted with the user message (restored after refresh)")
+        private List<Map<String, Object>> attachments;
     }
 }

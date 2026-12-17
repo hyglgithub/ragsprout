@@ -117,4 +117,28 @@ class SessionRepositoryTest {
         assertEquals(1, results.size());
         assertTrue(String.valueOf(results.get(0).get("matched_preview")).toLowerCase().contains("rag"));
     }
+
+    @Test
+    void saveMessageStoresAttachmentsAndDeleteLastTurnReplacesLatestTurn() {
+        addTurn("s1", "t", "q1", "a1");
+        List<Map<String, Object>> attachments = List.of(Map.of(
+                "id", "f1", "serverId", "doc1", "name", "notes.md",
+                "size", 12, "isImage", false, "mimeType", "text/markdown"));
+        repository.saveMessage("s1", "user", "q2", null, null, null, null, attachments);
+        repository.saveMessage("s1", "assistant", "a2", null);
+
+        List<Map<String, Object>> rows = repository.findMessagesBySessionId("s1");
+        assertEquals(4, rows.size());
+        assertNotNull(rows.get(2).get("attachments"));
+        List<?> parsed = new com.google.gson.Gson().fromJson(
+                String.valueOf(rows.get(2).get("attachments")), List.class);
+        assertEquals("notes.md", ((Map<?, ?>) parsed.get(0)).get("name"));
+
+        assertTrue(repository.deleteLastTurn("s1"));
+        rows = repository.findMessagesBySessionId("s1");
+        assertEquals(2, rows.size());
+        assertEquals("q1", rows.get(0).get("content"));
+        assertEquals("a1", rows.get(1).get("content"));
+        assertFalse(repository.deleteLastTurn("missing-session"));
+    }
 }

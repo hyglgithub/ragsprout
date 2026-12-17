@@ -68,6 +68,10 @@ public class SessionController {
             if (searchResultsJson != null && !searchResultsJson.isEmpty()) {
                 msg.put("searchResults", gson.fromJson(searchResultsJson, List.class));
             }
+            String attachmentsJson = (String) row.get("attachments");
+            if (attachmentsJson != null && !attachmentsJson.isEmpty()) {
+                msg.put("attachments", gson.fromJson(attachmentsJson, List.class));
+            }
             messages.add(msg);
         }
 

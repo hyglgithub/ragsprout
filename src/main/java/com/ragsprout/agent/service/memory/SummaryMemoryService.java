@@ -133,6 +133,23 @@ public class SummaryMemoryService implements SessionMemoryService {
         }
     }
 
+    @Override
+    public void removeLastTurn(String sessionId) {
+        if (sessionId == null) {
+            return;
+        }
+        ChatSession session = getOrHydrate(sessionId);
+        synchronized (session) {
+            List<ChatMessage> messages = session.getMessages();
+            for (int i = messages.size() - 1; i >= 0; i--) {
+                if ("user".equals(messages.get(i).getRole())) {
+                    messages.subList(i, messages.size()).clear();
+                    return;
+                }
+            }
+        }
+    }
+
     /**
      * 获取内存会话；缓存未命中（应用重启或会话超时清理）时从 SQLite 恢复最近消息与摘要，
      * 保证 SQLite 中保存的历史在多轮对话、追问改写下仍然可用。

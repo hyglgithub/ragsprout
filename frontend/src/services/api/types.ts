@@ -182,6 +182,17 @@ export type CreateMessageRequest = {
   tools: (DeepseekWebSearchTool | DeepseekReadUrlTool)[]
   safety_check: { level: 'high' }
   title?: { enabled: boolean }
+  /** 重新生成 / 编辑最新提问时，用本轮替换服务端最近一轮持久化记录，避免历史重复 */
+  replaceLastTurn?: boolean
+  /** 随用户消息持久化的附件元数据，刷新后用于恢复附件卡片 */
+  attachments?: {
+    id: string
+    serverId: string | null
+    name: string
+    size: number
+    isImage: boolean
+    mimeType: string
+  }[]
 }
 
 // ---------- 响应：流式事件 ----------

@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS messages (
     thinking TEXT,
     thinking_seconds INTEGER,
     search_results TEXT,
+    attachments TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
 );

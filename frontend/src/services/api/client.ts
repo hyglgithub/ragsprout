@@ -446,6 +446,10 @@ export async function* streamMessage(
       thinking: body.thinking.type === 'enabled',
       search,
       ...(docIds.length > 0 ? { docIds } : {}),
+      ...(body.replaceLastTurn ? { replaceLastTurn: true } : {}),
+      ...(body.attachments && body.attachments.length > 0
+        ? { attachments: body.attachments }
+        : {}),
     }),
     signal,
   })

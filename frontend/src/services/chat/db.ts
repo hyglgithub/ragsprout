@@ -7,6 +7,7 @@ import {
 } from '../api/client.js'
 import {
   toSessionSummary,
+  type FileAttachment,
   type Message,
   type ReplyBlock,
   type Session,
@@ -105,6 +106,7 @@ type BackendMessageRow = {
   thinking?: string | null
   thinkingSeconds?: number | null
   searchResults?: BackendSearchHit[] | null
+  attachments?: unknown[] | null
 }
 
 /** SQLite datetime('now') 是 UTC 的 "YYYY-MM-DD HH:MM:SS"，补上 T / Z 后按 UTC 解析 */
@@ -150,11 +152,36 @@ export const loadSession = async (id: string): Promise<Session | undefined> => {
   const messages: Message[] = (data.messages ?? []).map((row, index) => {
     const createdAt = parseTime(row.timestamp)
     if (row.role === 'user') {
+      const rawFiles = Array.isArray(row.attachments) ? row.attachments : []
+      const files: FileAttachment[] = rawFiles.flatMap((item) => {
+        if (!item || typeof item !== 'object') {
+          return []
+        }
+        const meta = item as Record<string, unknown>
+        const name = typeof meta.name === 'string' ? meta.name : ''
+        const serverId = typeof meta.serverId === 'string' ? meta.serverId : null
+        const fileId = typeof meta.id === 'string' && meta.id ? meta.id : serverId
+        if (!name || !fileId) {
+          return []
+        }
+        const isImage = meta.isImage === true
+        return [
+          {
+            id: fileId,
+            serverId,
+            name,
+            size: typeof meta.size === 'number' ? meta.size : 0,
+            isImage,
+            mimeType: typeof meta.mimeType === 'string' ? meta.mimeType : '',
+            ...(isImage ? { imageSizeChecked: true } : {}),
+          },
+        ]
+      })
       return {
         id: `${id}-${index}`,
         role: 'user',
         content: row.content ?? '',
-        files: [],
+        files,
         createdAt,
       }
     }

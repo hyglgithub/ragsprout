@@ -268,7 +268,8 @@ class RagPipelineTest {
         assertNotNull(error.get());
         verify(sessionMemoryService).addMessage("session-1", "user", "我的问题");
         verify(sessionMemoryService).addMessage("session-1", "assistant", "部分回答");
-        verify(sessionRepository).saveMessage(eq("session-1"), eq("user"), eq("我的问题"), any());
+        verify(sessionRepository).saveMessage(eq("session-1"), eq("user"), eq("我的问题"),
+                any(), any(), any(), any(), any());
         verify(sessionRepository).saveMessage(eq("session-1"), eq("assistant"), eq("部分回答"),
                 any(), any(), any(), any());
     }
@@ -301,7 +302,8 @@ class RagPipelineTest {
             }
         });
 
-        verify(sessionRepository).saveMessage(eq("session-1"), eq("user"), eq("我的问题"), any());
+        verify(sessionRepository).saveMessage(eq("session-1"), eq("user"), eq("我的问题"),
+                any(), any(), any(), any(), any());
         verify(sessionRepository, never()).saveMessage(eq("session-1"), eq("assistant"), anyString(),
                 any(), any(), any(), any());
     }
@@ -428,6 +430,46 @@ class RagPipelineTest {
 
         verify(hybridSearchService, never()).hybridSearch(any(), anyString(), anyString());
         verify(hybridSearchService).hybridSearch(any(), eq("q"));
+    }
+
+    @Test
+    void testStreamingReplaceLastTurnDeletesPreviousPersistedTurnAndSavesAttachments() {
+        when(promptService.getSystemPrompt()).thenReturn("sys");
+        when(sessionMemoryService.getMessages("session-1")).thenReturn(List.of());
+        when(embeddingService.embed(anyString())).thenReturn(new double[]{0.1});
+        when(hybridSearchService.hybridSearch(any(), anyString())).thenReturn(List.of());
+        when(queryRewriter.rewrite(any(), anyString())).thenReturn("q");
+        doAnswer(inv -> {
+            SiliconFlowClient.StreamCallback cb = inv.getArgument(3);
+            cb.onComplete("答案", 1, 1);
+            return null;
+        }).when(siliconFlowClient).streamChat(anyString(), anyString(), anyBoolean(),
+                any(SiliconFlowClient.StreamCallback.class));
+
+        List<Map<String, Object>> attachments = List.of(Map.of(
+                "id", "f1", "serverId", "doc-1", "name", "notes.md"));
+
+        ragPipeline.executeStreaming("问题", "session-1", false, false, null, true, attachments,
+                new RagPipeline.StreamCallback() {
+                    @Override
+                    public void onToken(String token) {
+                    }
+
+                    @Override
+                    public void onComplete(RagResponse response) {
+                    }
+
+                    @Override
+                    public void onError(Exception e) {
+                        fail("unexpected error: " + e.getMessage());
+                    }
+                });
+
+        org.mockito.InOrder order = inOrder(sessionMemoryService, sessionRepository);
+        order.verify(sessionMemoryService).removeLastTurn("session-1");
+        order.verify(sessionRepository).deleteLastTurn("session-1");
+        verify(sessionRepository).saveMessage(eq("session-1"), eq("user"), eq("问题"),
+                isNull(), isNull(), isNull(), isNull(), eq(attachments));
     }
 
     @Test
@@ -558,7 +600,8 @@ class RagPipelineTest {
 
         verify(sessionMemoryService).addMessage("session-1", "user", "查一下订单");
         verify(sessionMemoryService).addMessage("session-1", "assistant", "部分工具结果");
-        verify(sessionRepository).saveMessage(eq("session-1"), eq("user"), eq("查一下订单"), any());
+        verify(sessionRepository).saveMessage(eq("session-1"), eq("user"), eq("查一下订单"),
+                any(), any(), any(), any(), any());
         verify(sessionRepository).saveMessage(eq("session-1"), eq("assistant"), eq("部分工具结果"),
                 any(), any(), any(), any());
     }

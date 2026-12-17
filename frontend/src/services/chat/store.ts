@@ -645,7 +645,12 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
     updatedAt: Date.now(),
   }))
   persist(sessionId)
-  void streamReply(sessionId, reply, { history, question })
+  void streamReply(sessionId, reply, {
+    history,
+    question,
+    // 重新生成的是最新回答时，服务端用新回答替换上一轮，避免刷新后出现重复问答
+    replaceLastTurn: index === path.length - 1,
+  })
 }
 
 /** 编辑提问后新增同父版本，保留原文件；旧问题的所有回答与后续对话仍可切回。 */
@@ -677,7 +682,12 @@ export const editMessage = (sessionId: string, messageId: string, content: strin
     updatedAt: Date.now(),
   }))
   persist(sessionId)
-  void streamReply(sessionId, reply, { history: path.slice(0, index), question })
+  void streamReply(sessionId, reply, {
+    history: path.slice(0, index),
+    question,
+    // 编辑的是最新一条提问时替换服务端最近一轮；编辑更早的问题只能作为新轮追加
+    replaceLastTurn: index === path.length - 2,
+  })
   return true
 }
 
@@ -756,7 +766,13 @@ export const retryUpload = (sessionId: string, messageId: string) => {
   void streamReply(sessionId, reply, { history: path.slice(0, index - 1), question })
 }
 
-type Request = { history: Message[]; question: UserMessage; prefix?: AssistantMessage }
+type Request = {
+  history: Message[]
+  question: UserMessage
+  prefix?: AssistantMessage
+  /** 重新生成 / 编辑最新提问：替换服务端最近一轮记录 */
+  replaceLastTurn?: boolean
+}
 
 /**
  * 将 serverId 写回所有引用同一附件的消息。传入 null 会清除超限旧图的 ID，触发补传。
@@ -1029,6 +1045,21 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             safety_check: SAFETY_CHECK,
             tools: serverTools(initial.search ?? false),
             ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
+            replaceLastTurn: request.replaceLastTurn === true,
+            ...(prepared.question.files.length > 0
+              ? {
+                  attachments: prepared.question.files.map(
+                    ({ id, serverId, name, size, isImage, mimeType }) => ({
+                      id,
+                      serverId,
+                      name,
+                      size,
+                      isImage,
+                      mimeType,
+                    })
+                  ),
+                }
+              : {}),
           },
           controller.signal,
           sessionId

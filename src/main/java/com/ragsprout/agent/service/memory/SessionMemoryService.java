@@ -14,4 +14,8 @@ public interface SessionMemoryService {
     default String getSummary(String sessionId) {
         return null;
     }
+
+    /** 移除最近一轮对话（最后一条 user 消息及其后的回复），用于重新生成/编辑时替换旧回答 */
+    default void removeLastTurn(String sessionId) {
+    }
 }

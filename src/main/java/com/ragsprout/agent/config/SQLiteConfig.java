@@ -58,6 +58,10 @@ public class SQLiteConfig {
                 jdbc.execute("ALTER TABLE messages ADD COLUMN search_results TEXT");
                 log.info("Migrated messages table: added search_results");
             }
+            if (!messageColumns.contains("attachments")) {
+                jdbc.execute("ALTER TABLE messages ADD COLUMN attachments TEXT");
+                log.info("Migrated messages table: added attachments");
+            }
 
             List<String> sessionColumns = jdbc.query(
                     "PRAGMA table_info(sessions)",
