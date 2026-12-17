@@ -36,7 +36,11 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"token\": \"valid-token\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.message").value("OK"));
+                .andExpect(jsonPath("$.message").value("OK"))
+                .andExpect(header().string("Set-Cookie",
+                        org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.containsString("ragsprout_token=valid-token"),
+                                org.hamcrest.Matchers.containsString("HttpOnly"))));
     }
 
     @Test

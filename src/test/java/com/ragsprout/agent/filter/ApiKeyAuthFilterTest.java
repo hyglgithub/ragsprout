@@ -108,6 +108,28 @@ class ApiKeyAuthFilterTest {
     }
 
     @Test
+    void testAuthCookieTokenIsAcceptedForBrowserRequests() throws ServletException, IOException {
+        apiKeyConfig.setEnabled(true);
+        request.setRequestURI("/api/documents/some-doc/preview");
+        request.setCookies(new jakarta.servlet.http.Cookie("ragsprout_token", tokenService.getToken()));
+
+        filter.doFilter(request, response, filterChain);
+
+        assertEquals(200, response.getStatus());
+    }
+
+    @Test
+    void testWrongAuthCookieReturns403() throws ServletException, IOException {
+        apiKeyConfig.setEnabled(true);
+        request.setRequestURI("/api/documents/some-doc/preview");
+        request.setCookies(new jakarta.servlet.http.Cookie("ragsprout_token", "wrong"));
+
+        filter.doFilter(request, response, filterChain);
+
+        assertEquals(403, response.getStatus());
+    }
+
+    @Test
     void testMissingApiKeyReturns401() throws ServletException, IOException {
         apiKeyConfig.setEnabled(true);
         request.setRequestURI("/api/rag/query");

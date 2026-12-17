@@ -24,6 +24,8 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
     private final Gson gson = new Gson();
 
     private static final String AUTH_HEADER = "X-API-Key";
+    /** 登录后写入的 HttpOnly Cookie：浏览器原生请求（图片、新标签预览）无法带自定义头，靠它通过鉴权 */
+    private static final String AUTH_COOKIE = "ragsprout_token";
     private static final Set<String> EXEMPT_PATHS = Set.of(
             "/actuator/health",
             "/actuator/info",
@@ -60,8 +62,11 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        // Check X-API-Key header against auto-generated token
+        // Check X-API-Key header (or the auth cookie for browser-initiated requests) against auto-generated token
         String providedKey = request.getHeader(AUTH_HEADER);
+        if (providedKey == null || providedKey.isBlank()) {
+            providedKey = readCookie(request, AUTH_COOKIE);
+        }
 
         // Debug: log all headers for troubleshooting
         if (log.isDebugEnabled()) {
@@ -85,6 +90,19 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
             log.warn("Invalid API key for path: {} from {}", path, request.getRemoteAddr());
             sendError(response, HttpServletResponse.SC_FORBIDDEN, "Invalid API key.");
         }
+    }
+
+    private String readCookie(HttpServletRequest request, String name) {
+        jakarta.servlet.http.Cookie[] cookies = request.getCookies();
+        if (cookies == null) {
+            return null;
+        }
+        for (jakarta.servlet.http.Cookie cookie : cookies) {
+            if (name.equals(cookie.getName())) {
+                return cookie.getValue();
+            }
+        }
+        return null;
     }
 
     private boolean isPublicPath(String path, String method) {
