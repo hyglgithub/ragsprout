@@ -47,7 +47,18 @@ public class GetUserAnnualLeaveTool implements ToolHandler {
 
     @Override
     public String execute(JsonObject arguments) {
-        String employeeId = arguments.get("employeeId").getAsString();
+        if (arguments == null || !arguments.has("employeeId") || arguments.get("employeeId").isJsonNull()) {
+            return SearchKnowledgeTool.error("缺少 employeeId 参数");
+        }
+        if (!arguments.get("employeeId").isJsonPrimitive()) {
+            return SearchKnowledgeTool.error("employeeId 参数格式无效");
+        }
+        String employeeId;
+        try {
+            employeeId = arguments.get("employeeId").getAsString();
+        } catch (Exception e) {
+            return SearchKnowledgeTool.error("employeeId 参数格式无效");
+        }
         log.info("Executing getUserAnnualLeave for employee: {}", employeeId);
 
         JsonObject result = new JsonObject();

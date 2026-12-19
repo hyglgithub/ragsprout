@@ -1,0 +1,231 @@
+.panel {
+  margin-bottom: 10px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  margin-bottom: 2px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-markdown-base);
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.2s;
+
+  &:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.headerIcon {
+  display: flex;
+  margin-right: 6px;
+  color: var(--dsw-alias-brand-primary);
+}
+
+.headerText {
+  margin-right: 6px;
+}
+
+.running {
+  color: transparent;
+  background: linear-gradient(
+      90deg,
+      var(--dsw-alias-label-secondary) 0%,
+      var(--dsw-alias-label-secondary) 40%,
+      var(--dsw-alias-label-caption) 50%,
+      var(--dsw-alias-label-secondary) 60%,
+      var(--dsw-alias-label-secondary) 100%
+    )
+    0 0 / 300% 100%;
+  background-clip: text;
+  animation: agentShimmer 2s ease-out infinite;
+}
+
+@keyframes agentShimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.step {
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background-color: var(--dsw-alias-bg-base);
+  overflow: hidden;
+}
+
+.stepHeader {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-markdown-small);
+  transition: background-color 0.2s;
+}
+
+.stepHeaderInteractive {
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.stepIcon {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.toolName {
+  flex-shrink: 0;
+  font-weight: 500;
+}
+
+.args {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.statusSuccess {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.statusError {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.runningDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-brand-primary);
+  animation: agentPulse 1.5s linear infinite;
+}
+
+@keyframes agentPulse {
+  0% {
+    transform: scale(1);
+    animation-timing-function: ease-out;
+  }
+  40% {
+    transform: scale(1.3);
+    animation-timing-function: linear;
+  }
+  60% {
+    transform: scale(1.3);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.summary {
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.duration {
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.chevron {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 12px 10px 30px;
+  font: var(--dsw-font-markdown-small);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.detailLabel {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.code {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background-color: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.resultLink {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--dsw-alias-brand-text);
+  text-decoration: none;
+  word-break: break-word;
+
+  &:hover .resultTitle {
+    text-decoration: underline;
+  }
+}
+
+.resultTitle {
+  font-weight: 500;
+}
+
+.resultMeta {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+
+.errorText {
+  color: var(--dsw-alias-state-error-primary);
+  word-break: break-word;
+}

@@ -47,7 +47,18 @@ public class GetOrderStatusTool implements ToolHandler {
 
     @Override
     public String execute(JsonObject arguments) {
-        String orderId = arguments.get("orderId").getAsString();
+        if (arguments == null || !arguments.has("orderId") || arguments.get("orderId").isJsonNull()) {
+            return SearchKnowledgeTool.error("缺少 orderId 参数");
+        }
+        if (!arguments.get("orderId").isJsonPrimitive()) {
+            return SearchKnowledgeTool.error("orderId 参数格式无效");
+        }
+        String orderId;
+        try {
+            orderId = arguments.get("orderId").getAsString();
+        } catch (Exception e) {
+            return SearchKnowledgeTool.error("orderId 参数格式无效");
+        }
         log.info("Executing getOrderStatus for order: {}", orderId);
 
         JsonObject result = new JsonObject();

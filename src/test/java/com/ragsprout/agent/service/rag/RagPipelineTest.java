@@ -49,6 +49,10 @@ class RagPipelineTest {
     private SessionRepository sessionRepository;
     @Mock
     private DocumentRepository documentRepository;
+    @Mock
+    private com.ragsprout.agent.service.agent.AgentService agentService;
+    @Mock
+    private com.ragsprout.agent.config.AgentConfig agentConfig;
 
 
     private RagPipeline ragPipeline;
@@ -60,7 +64,7 @@ class RagPipelineTest {
                 embeddingService, hybridSearchService, llmService,
                 sessionMemoryService, queryRewriter, functionCallService,
                 siliconFlowClient, promptService, intentClassifier, sessionRepository,
-                documentRepository);
+                documentRepository, agentService, agentConfig);
 
         // Default: classify as knowledge intent
         when(intentClassifier.classify(any(), anyString()))
@@ -618,4 +622,27 @@ class RagPipelineTest {
 
         verify(sessionRepository).updateSessionOnMessage("session-1", "Test question", 6);
     }
+
+    @Test
+    void agentEnabledDispatchesSyncAndStreamingToAgentService() {
+        when(agentConfig.isEnabled()).thenReturn(true);
+        RagResponse agentResponse = new RagResponse();
+        agentResponse.setAnswer("agent answer");
+        agentResponse.setIntent("agent");
+        when(agentService.execute("q", "s1", false, false, null, false, null))
+                .thenReturn(agentResponse);
+
+        RagResponse result = ragPipeline.execute("q", "s1");
+        assertSame(agentResponse, result);
+        verify(agentService).execute("q", "s1", false, false, null, false, null);
+        verifyNoInteractions(embeddingService, hybridSearchService, intentClassifier, functionCallService);
+
+        RagPipeline.StreamCallback callback = mock(RagPipeline.StreamCallback.class);
+        ragPipeline.executeStreaming("q2", "s1", true, true, List.of("d1"), true, List.of(),
+                callback);
+        verify(agentService).executeStreaming(eq("q2"), eq("s1"), eq(true), eq(true),
+                eq(List.of("d1")), eq(true), anyList(), eq(callback));
+        verifyNoInteractions(embeddingService, intentClassifier);
+    }
+
 }

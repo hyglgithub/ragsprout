@@ -5,7 +5,7 @@
   box-sizing: border-box;
   width: 261px;
   height: 100%;
-  padding: 6px 12px 0;
+  padding: 0 12px;
   border-right: 1px solid var(--dsw-alias-border-l1);
   background-color: var(--dsw-specific-sidebar-fill);
 }
@@ -16,9 +16,10 @@
   justify-content: space-between;
   gap: 8px;
   box-sizing: border-box;
-  height: 48px;
-  margin-bottom: 16px;
-  padding: 15px 0 10px 4px;
+  /* 与主区域 60px 顶栏同高，内容在 60px 内垂直居中（y=30） */
+  height: 60px;
+  margin-bottom: 4px;
+  padding: 0 0 0 4px;
   flex-shrink: 0;
 }
 
@@ -29,9 +30,24 @@
   flex-shrink: 0;
 }
 
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.appIcon {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
 .appName {
   min-width: 0;
-  padding-left: 4px;
+  padding-left: 2px;
   overflow: hidden;
   font-size: 20px;
   line-height: 22px;
@@ -55,6 +71,12 @@
   &:first-child {
     margin-top: 0;
   }
+}
+
+/* 置顶分组与下方时间分组之间加分隔线 */
+.sectionPinned {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
 
 .bottom {
@@ -114,11 +136,21 @@
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 20;
+  /* 高于知识库文档顶栏（z-index: 20），避免收起边栏后悬浮按钮被顶栏背景遮住 */
+  z-index: 30;
   display: flex;
   align-items: center;
   gap: 16px;
-  margin: 12px 0 0 16px;
+  /* 与各页 60px 顶栏中垂直居中的 40px 标题胶囊对齐（顶栏内居中，y=30） */
+  margin: 10px 0 0 16px;
+}
+
+.collapsedBrandIcon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  object-fit: contain;
 }
 
 .collapsedGroup {

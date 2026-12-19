@@ -61,3 +61,7 @@ frontend/io/
 docs-site/node_modules/
 docs-site/.vitepress/dist/
 docs-site/.vitepress/cache/
+
+### Eval local data & reports ###
+eval/local/
+eval/reports/

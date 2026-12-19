@@ -72,6 +72,32 @@ public class KnowledgeService {
         doc.put("chunkCount", toInt(row.get("chunk_count")));
         doc.put("folderId", row.get("folder_id"));
         doc.put("sortOrder", toInt(row.get("sort_order")));
+        if (row.get("import_url") != null) {
+            doc.put("importUrl", row.get("import_url"));
+        }
+        if (row.get("import_time") != null) {
+            doc.put("importedAt", row.get("import_time"));
+        }
+        Object rawStatus = row.get("process_status");
+        String status;
+        if (rawStatus != null && !String.valueOf(rawStatus).isBlank()) {
+            status = String.valueOf(rawStatus);
+        } else {
+            status = toInt(row.get("chunk_count")) > 0 ? "indexed" : "unindexed";
+        }
+        doc.put("status", status);
+        if (row.get("process_stage") != null) {
+            doc.put("stage", row.get("process_stage"));
+        }
+        if (row.get("process_progress") != null) {
+            doc.put("progress", toInt(row.get("process_progress")));
+        }
+        if (row.get("process_error") != null && !String.valueOf(row.get("process_error")).isBlank()) {
+            doc.put("error", row.get("process_error"));
+        }
+        if (row.get("file_size") != null) {
+            doc.put("fileSize", row.get("file_size") instanceof Number n ? n.longValue() : row.get("file_size"));
+        }
         return doc;
     }
 
@@ -170,6 +196,63 @@ public class KnowledgeService {
     }
 
     // ---------- 文档 ----------
+
+    /** 批量移动文档到指定文件夹末尾（保持传入顺序） */
+    @Transactional
+    public Map<String, Object> batchMoveDocuments(List<String> docIds, String folderId) {
+        if (folderId != null) {
+            requireFolder(folderId);
+        }
+        List<String> unique = new ArrayList<>(new LinkedHashSet<>(docIds == null ? List.of() : docIds));
+        List<String> ordered = documentRepository.listByFolderOrdered(folderId).stream()
+                .map(row -> (String) row.get("doc_id"))
+                .collect(Collectors.toCollection(ArrayList::new));
+        ordered.removeAll(unique);
+        for (String docId : unique) {
+            requireDocument(docId);
+            ordered.add(docId);
+        }
+        for (int i = 0; i < ordered.size(); i++) {
+            documentRepository.updateFolderAndSortOrder(ordered.get(i), folderId, (i + 1) * SORT_STEP);
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("moved", unique.size());
+        result.put("folderId", folderId);
+        result.put("ids", unique);
+        return result;
+    }
+
+    /** 批量删除文档：文件、Milvus 切片、chunk_order 与 SQLite 记录一并清理 */
+    public Map<String, Object> batchDeleteDocuments(List<String> docIds) {
+        List<String> unique = new ArrayList<>(new LinkedHashSet<>(docIds == null ? List.of() : docIds));
+        int deleted = 0;
+        List<String> failed = new ArrayList<>();
+        for (String docId : unique) {
+            if (!documentRepository.exists(docId)) {
+                failed.add(docId);
+                continue;
+            }
+            try {
+                if (!deleteChunksQuietly(docId)) {
+                    failed.add(docId);
+                }
+                String filePath = documentRepository.findFilePath(docId);
+                if (filePath != null && !filePath.isEmpty()) {
+                    fileStorageService.delete(filePath);
+                }
+                documentRepository.delete(docId);
+                deleted++;
+            } catch (Exception e) {
+                log.warn("Failed to delete document {}: {}", docId, e.getMessage());
+                failed.add(docId);
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("deleted", deleted);
+        result.put("failedDocuments", failed);
+        result.put("status", failed.isEmpty() ? "ok" : (deleted > 0 ? "partial" : "failed"));
+        return result;
+    }
 
     @Transactional
     public Map<String, Object> renameDocument(String docId, String rawName) {

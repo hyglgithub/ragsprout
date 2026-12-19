@@ -13,7 +13,9 @@ import {
 import { useTranslate } from '../../i18n/index.js'
 import type { KnowledgeDoc, KnowledgeFolder, KnowledgeTree } from '../../services/api/knowledge.js'
 import {
+  IconCheckOutline16,
   IconChevronRight16,
+  IconCloseOutline16,
   IconCopyOutline16,
   IconEditOutline16,
   IconEllipsisOutline16,
@@ -24,15 +26,18 @@ import {
   IconLayers16,
   IconListChevronsDownUp16,
   IconListChevronsUpDown16,
+  IconMultiSelect16,
   IconLocateFixed16,
   IconRefreshOutline16,
   IconTrashOutline16,
   IconUploadOutline14,
 } from '../base/icons.js'
+import { Tooltip } from '../base/Tooltip.js'
 import styles from './KnowledgeSidebar.module.css'
 import itemStyles from '../sider/sidebarShared.module.css'
 import menuStyles from '../base/Menu.module.css'
-import { anyFolderExpanded, findDoc } from './tree.js'
+import { splitDocName } from './formats.js'
+import { anyFolderExpanded, findDoc, folderOfDoc } from './tree.js'
 
 type DragNode = { type: 'folder' | 'doc'; id: string }
 type DropPos = 'before' | 'after' | 'inside'
@@ -40,21 +45,20 @@ type DropTarget = { id: string; type: 'folder' | 'doc' | 'root'; pos: DropPos }
 type RenameState = { type: 'folder' | 'doc'; id: string; base: string; ext: string }
 type MenuState = { type: 'folder' | 'doc'; id: string; x: number; y: number }
 
-const splitDocName = (name: string): { base: string; ext: string } => {
-  const dot = name.lastIndexOf('.')
-  return dot > 0 ? { base: name.slice(0, dot), ext: name.slice(dot) } : { base: name, ext: '' }
-}
-
 export type KnowledgeSidebarProps = {
   tree: KnowledgeTree
   activeDocId: string | null
   expandedFolders: ReadonlySet<string>
   uploading: boolean
   reindexingDocId: string | null
+  selectionMode: boolean
+  selectedDocIds: ReadonlySet<string>
   onToggleFolder: (folderId: string) => void
   onSetAllExpanded: (expanded: boolean) => void
+  onExpandFolder: (folderId: string) => void
   onSelectDoc: (doc: KnowledgeDoc) => void
   onUploadClick: () => void
+  onUploadToFolder: (folder: KnowledgeFolder) => void
   onCreateFolder: (name: string) => Promise<void>
   onRenameFolder: (folderId: string, name: string) => Promise<void>
   onDeleteFolder: (folder: KnowledgeFolder) => void
@@ -64,6 +68,9 @@ export type KnowledgeSidebarProps = {
   onMoveRequest: (doc: KnowledgeDoc) => void
   onCopyRequest: (doc: KnowledgeDoc) => void
   onReindexDoc: (doc: KnowledgeDoc) => void
+  onEnterSelection: (initialDocId?: string) => void
+  onExitSelection: () => void
+  onToggleDocSelected: (docId: string, range?: boolean) => void
   onMoveDoc: (docId: string, folderId: string | null, position: number) => Promise<void>
   onMoveFolder: (folderId: string, position: number) => Promise<void>
 }
@@ -74,10 +81,14 @@ export const KnowledgeSidebar = ({
   expandedFolders,
   uploading,
   reindexingDocId,
+  selectionMode,
+  selectedDocIds,
   onToggleFolder,
   onSetAllExpanded,
+  onExpandFolder,
   onSelectDoc,
   onUploadClick,
+  onUploadToFolder,
   onCreateFolder,
   onRenameFolder,
   onDeleteFolder,
@@ -87,6 +98,9 @@ export const KnowledgeSidebar = ({
   onMoveRequest,
   onCopyRequest,
   onReindexDoc,
+  onEnterSelection,
+  onExitSelection,
+  onToggleDocSelected,
   onMoveDoc,
   onMoveFolder,
 }: KnowledgeSidebarProps) => {
@@ -111,15 +125,36 @@ export const KnowledgeSidebar = ({
     if (!docId) {
       return
     }
-    window.requestAnimationFrame(() => {
-      const el = treeRef.current?.querySelector<HTMLElement>(`[data-doc-id="${docId}"]`)
-      el?.scrollIntoView({ block: 'nearest' })
-    })
+    const reveal = (retry: boolean) => {
+      const el =
+        treeRef.current?.querySelector<HTMLElement>(`[data-doc-id="${CSS.escape(docId)}"]`) ?? null
+      if (el) {
+        el.scrollIntoView({ block: 'nearest' })
+        return
+      }
+      // 文件夹刚展开时文档行可能尚未渲染，下一帧再定位一次
+      if (retry) {
+        window.requestAnimationFrame(() => reveal(false))
+      }
+    }
+    window.requestAnimationFrame(() => reveal(true))
   }, [])
 
   useEffect(() => {
     scrollToDoc(activeDocId)
   }, [activeDocId, scrollToDoc])
+
+  // 定位当前文档：所在文件夹被收起时先展开，再滚动到该行
+  const locateActiveDoc = () => {
+    if (!activeDocId) {
+      return
+    }
+    const folderId = folderOfDoc(tree, activeDocId)
+    if (folderId && !expandedFolders.has(folderId)) {
+      onExpandFolder(folderId)
+    }
+    scrollToDoc(activeDocId)
+  }
 
   // ---------- 弹出菜单 ----------
 
@@ -438,7 +473,11 @@ export const KnowledgeSidebar = ({
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
-      onSelectDoc(doc)
+      if (selectionMode) {
+        onToggleDocSelected(doc.id, event.shiftKey)
+      } else {
+        onSelectDoc(doc)
+      }
     } else if (event.key === 'ArrowDown') {
       event.preventDefault()
       focusSiblingRow(event.currentTarget, 1)
@@ -469,7 +508,11 @@ export const KnowledgeSidebar = ({
       className={itemStyles.renameInput}
       value={current.base}
       autoFocus
-      onFocus={(event) => event.currentTarget.select()}
+      onFocus={(event) => {
+        const input = event.currentTarget
+        const end = input.value.length
+        input.setSelectionRange(end, end)
+      }}
       onChange={(event) =>
         setRenaming((state) => (state ? { ...state, base: event.target.value } : state))
       }
@@ -489,19 +532,21 @@ export const KnowledgeSidebar = ({
   )
 
   const renderDocRow = (doc: KnowledgeDoc, depth: number) => {
-    if (renaming?.type === 'doc' && renaming.id === doc.id) {
+    if (!selectionMode && renaming?.type === 'doc' && renaming.id === doc.id) {
       return <div key={doc.id}>{renderRenameInput(renaming)}</div>
     }
     const active = doc.id === activeDocId
+    const selected = selectedDocIds.has(doc.id)
     const dragging = dragNode?.type === 'doc' && dragNode.id === doc.id
     return (
       <div
         key={doc.id}
         className={clsx(
           itemStyles.item,
-          active && itemStyles.itemActive,
-          active && styles.treeRowActive,
+          !selectionMode && active && itemStyles.itemActive,
+          !selectionMode && active && styles.treeRowActive,
           styles.treeRow,
+          depth > 0 && styles.treeDocRow,
           dragging && styles.treeRowDragging,
           dropClassFor({ type: 'doc', id: doc.id })
         )}
@@ -509,20 +554,44 @@ export const KnowledgeSidebar = ({
         data-tree-row=""
         data-doc-id={doc.id}
         role="treeitem"
-        aria-selected={active}
+        aria-selected={selectionMode ? undefined : active}
+        aria-pressed={selectionMode ? selected : undefined}
         tabIndex={0}
-        draggable
-        onClick={() => onSelectDoc(doc)}
+        draggable={!selectionMode}
+        onClick={(event) => {
+          if (selectionMode) {
+            onToggleDocSelected(doc.id, event.shiftKey)
+          } else {
+            onSelectDoc(doc)
+          }
+        }}
         onKeyDown={(event) => handleDocKeyDown(event, doc)}
         onContextMenu={(event) => {
           event.preventDefault()
-          openMenu({ type: 'doc', id: doc.id }, event.clientX, event.clientY)
+          if (!selectionMode) {
+            openMenu({ type: 'doc', id: doc.id }, event.clientX, event.clientY)
+          }
         }}
-        onDragStart={(event) => handleDragStart(event, { type: 'doc', id: doc.id })}
+        onDragStart={(event) => {
+          if (!selectionMode) {
+            handleDragStart(event, { type: 'doc', id: doc.id })
+          }
+        }}
         onDragEnd={handleDragEnd}
-        onDragOver={(event) => handleRowDragOver(event, { type: 'doc', id: doc.id })}
+        onDragOver={(event) => {
+          if (!selectionMode) {
+            handleRowDragOver(event, { type: 'doc', id: doc.id })
+          }
+        }}
         onDrop={handleRowDrop}
       >
+        {selectionMode ? (
+          <span className={clsx(itemStyles.checkSlot, styles.treeCheckSlot)} aria-hidden="true">
+            <span className={clsx(itemStyles.checkbox, selected && itemStyles.checkboxActive)}>
+              {selected ? <IconCheckOutline16 /> : null}
+            </span>
+          </span>
+        ) : null}
         <span className={styles.nodeIcon}>
           <IconFileText16 />
         </span>
@@ -530,22 +599,36 @@ export const KnowledgeSidebar = ({
           <span className={styles.nodeLabel} title={doc.name}>
             {doc.name}
           </span>
-          {doc.chunkCount === 0 ? (
-            <span className={styles.unindexedBadge} title={t('knowledgeNotIndexedHint')}>
-              {t('knowledgeNotIndexed')}
-            </span>
-          ) : null}
         </span>
-        <button
-          type="button"
-          className={clsx(itemStyles.rowAction, styles.rowMore)}
-          title={t('knowledgeMoreActions')}
-          aria-label={t('knowledgeMoreActions')}
-          draggable={false}
-          onClick={(event) => openMenuFromButton(event, { type: 'doc', id: doc.id })}
-        >
-          <IconEllipsisOutline16 />
-        </button>
+        {!selectionMode ? (
+          <span className={itemStyles.rowActions} data-row-actions="">
+            <Tooltip content={t('manageChunks')}>
+              <button
+                type="button"
+                className={styles.rowMore}
+                aria-label={t('manageChunks')}
+                draggable={false}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onManageChunks(doc)
+                }}
+              >
+                <IconLayers16 />
+              </button>
+            </Tooltip>
+            <Tooltip content={t('knowledgeMoreActions')}>
+              <button
+                type="button"
+                className={styles.rowMore}
+                aria-label={t('knowledgeMoreActions')}
+                draggable={false}
+                onClick={(event) => openMenuFromButton(event, { type: 'doc', id: doc.id })}
+              >
+                <IconEllipsisOutline16 />
+              </button>
+            </Tooltip>
+          </span>
+        ) : null}
       </div>
     )
   }
@@ -556,7 +639,7 @@ export const KnowledgeSidebar = ({
     const dragging = dragNode?.type === 'folder' && dragNode.id === folder.id
     return (
       <div key={folder.id} className={styles.treeFolder}>
-        {isRenaming && renaming ? (
+        {!selectionMode && isRenaming && renaming ? (
           renderRenameInput(renaming)
         ) : (
           <div
@@ -572,16 +655,26 @@ export const KnowledgeSidebar = ({
             role="treeitem"
             aria-expanded={expanded}
             tabIndex={0}
-            draggable
+            draggable={!selectionMode}
             onClick={() => onToggleFolder(folder.id)}
             onKeyDown={(event) => handleFolderKeyDown(event, folder)}
             onContextMenu={(event) => {
               event.preventDefault()
-              openMenu({ type: 'folder', id: folder.id }, event.clientX, event.clientY)
+              if (!selectionMode) {
+                openMenu({ type: 'folder', id: folder.id }, event.clientX, event.clientY)
+              }
             }}
-            onDragStart={(event) => handleDragStart(event, { type: 'folder', id: folder.id })}
+            onDragStart={(event) => {
+              if (!selectionMode) {
+                handleDragStart(event, { type: 'folder', id: folder.id })
+              }
+            }}
             onDragEnd={handleDragEnd}
-            onDragOver={(event) => handleRowDragOver(event, { type: 'folder', id: folder.id })}
+            onDragOver={(event) => {
+              if (!selectionMode) {
+                handleRowDragOver(event, { type: 'folder', id: folder.id })
+              }
+            }}
             onDrop={handleRowDrop}
           >
             <span className={styles.nodeIcon}>
@@ -597,16 +690,35 @@ export const KnowledgeSidebar = ({
                 </span>
               ) : null}
             </span>
-            <button
-              type="button"
-              className={clsx(itemStyles.rowAction, styles.rowMore)}
-              title={t('knowledgeMoreActions')}
-              aria-label={t('knowledgeMoreActions')}
-              draggable={false}
-              onClick={(event) => openMenuFromButton(event, { type: 'folder', id: folder.id })}
-            >
-              <IconEllipsisOutline16 />
-            </button>
+            {!selectionMode ? (
+              <span className={itemStyles.rowActions} data-row-actions="">
+                <Tooltip content={t('uploadDocument')}>
+                  <button
+                    type="button"
+                    className={styles.rowMore}
+                    aria-label={t('uploadDocument')}
+                    draggable={false}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onUploadToFolder(folder)
+                    }}
+                  >
+                    <IconUploadOutline14 />
+                  </button>
+                </Tooltip>
+                <Tooltip content={t('knowledgeMoreActions')}>
+                  <button
+                    type="button"
+                    className={styles.rowMore}
+                    aria-label={t('knowledgeMoreActions')}
+                    draggable={false}
+                    onClick={(event) => openMenuFromButton(event, { type: 'folder', id: folder.id })}
+                  >
+                    <IconEllipsisOutline16 />
+                  </button>
+                </Tooltip>
+              </span>
+            ) : null}
           </div>
         )}
         {expanded ? (
@@ -623,6 +735,8 @@ export const KnowledgeSidebar = ({
   }
 
   const hasFolders = tree.folders.length > 0
+  const hasDocs =
+    tree.rootDocuments.length > 0 || tree.folders.some((folder) => folder.documents.length > 0)
   const expandedAny = anyFolderExpanded(tree, expandedFolders)
   const menuFolder =
     menu?.type === 'folder' ? tree.folders.find((folder) => folder.id === menu.id) : undefined
@@ -630,51 +744,89 @@ export const KnowledgeSidebar = ({
 
   return (
     <div className={styles.content}>
-      <button
-        type="button"
-        className={itemStyles.actionButton}
-        disabled={uploading}
-        onClick={onUploadClick}
-      >
-        <span className={itemStyles.actionButtonIcon}>
-          <IconUploadOutline14 />
-        </span>
-        {t(uploading ? 'uploading' : 'uploadDocument')}
-      </button>
+      {selectionMode ? (
+        <div className={itemStyles.selectionBar}>
+          <span className={itemStyles.selectionTitle}>
+            {selectedDocIds.size > 0
+              ? t('selectedDocsCount', { count: selectedDocIds.size })
+              : t('selectDocsTitle')}
+          </span>
+          <Tooltip content={t('exitMultiSelect')} placement="bottom">
+            <button
+              type="button"
+              className={itemStyles.selectionClose}
+              aria-label={t('exitMultiSelect')}
+              aria-keyshortcuts="Escape"
+              onClick={onExitSelection}
+            >
+              <IconCloseOutline16 />
+            </button>
+          </Tooltip>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={itemStyles.actionButton}
+          disabled={uploading}
+          onClick={onUploadClick}
+        >
+          <span className={itemStyles.actionButtonIcon}>
+            <IconUploadOutline14 />
+          </span>
+          {t(uploading ? 'uploading' : 'uploadDocument')}
+        </button>
+      )}
 
       <div className={clsx(itemStyles.sectionHeader, styles.sectionHead)}>
         <span>{t('knowledgeDirectory')}</span>
-        <div className={styles.sectionActions}>
-          <button
-            type="button"
-            className={styles.iconBtn}
-            disabled={!hasFolders}
-            title={t(expandedAny ? 'knowledgeCollapseAll' : 'knowledgeExpandAll')}
-            aria-label={t(expandedAny ? 'knowledgeCollapseAll' : 'knowledgeExpandAll')}
-            onClick={() => onSetAllExpanded(!expandedAny)}
-          >
-            {expandedAny ? <IconListChevronsDownUp16 /> : <IconListChevronsUpDown16 />}
-          </button>
-          <button
-            type="button"
-            className={styles.iconBtn}
-            title={t('knowledgeLocateCurrent')}
-            aria-label={t('knowledgeLocateCurrent')}
-            disabled={!activeDocId}
-            onClick={() => scrollToDoc(activeDocId)}
-          >
-            <IconLocateFixed16 />
-          </button>
-          <button
-            type="button"
-            className={styles.iconBtn}
-            title={t('knowledgeNewFolder')}
-            aria-label={t('knowledgeNewFolder')}
-            onClick={startNewFolder}
-          >
-            <IconFolderPlus16 />
-          </button>
-        </div>
+        {selectionMode ? null : (
+          <div className={styles.sectionActions}>
+            <Tooltip content={t(expandedAny ? 'knowledgeCollapseAll' : 'knowledgeExpandAll')} placement="bottom">
+              <button
+                type="button"
+                className={styles.iconBtn}
+                disabled={!hasFolders}
+                aria-label={t(expandedAny ? 'knowledgeCollapseAll' : 'knowledgeExpandAll')}
+                onClick={() => onSetAllExpanded(!expandedAny)}
+              >
+                {expandedAny ? <IconListChevronsDownUp16 /> : <IconListChevronsUpDown16 />}
+              </button>
+            </Tooltip>
+            <Tooltip content={t('knowledgeLocateCurrent')} placement="bottom">
+              <button
+                type="button"
+                className={styles.iconBtn}
+                aria-label={t('knowledgeLocateCurrent')}
+                disabled={!activeDocId}
+                onClick={locateActiveDoc}
+              >
+                <IconLocateFixed16 />
+              </button>
+            </Tooltip>
+            <Tooltip content={t('knowledgeNewFolder')} placement="bottom">
+              <button
+                type="button"
+                className={styles.iconBtn}
+                aria-label={t('knowledgeNewFolder')}
+                onClick={startNewFolder}
+              >
+                <IconFolderPlus16 />
+              </button>
+            </Tooltip>
+            {hasDocs ? (
+              <Tooltip content={t('multiSelectAction')} placement="bottom">
+                <button
+                  type="button"
+                  className={itemStyles.selectEntryBtn}
+                  aria-label={t('multiSelectAction')}
+                  onClick={() => onEnterSelection()}
+                >
+                  <IconMultiSelect16 />
+                </button>
+              </Tooltip>
+            ) : null}
+          </div>
+        )}
       </div>
 
       <nav
@@ -706,32 +858,19 @@ export const KnowledgeSidebar = ({
         ) : null}
 
         {tree.folders.map(renderFolderNode)}
+        {tree.rootDocuments.length > 0 ? (
+          <div className={styles.rootGroupLabel}>{t('knowledgeUncategorizedDocs')}</div>
+        ) : null}
         {tree.rootDocuments.map((doc) => renderDocRow(doc, 0))}
       </nav>
 
-      {menu && (menuFolder || menuDoc) ? (
+      {menu && !selectionMode && (menuFolder || menuDoc) ? (
         <div
           ref={menuRef}
           className={clsx(menuStyles.menu, styles.menu)}
           style={{ left: menu.x, top: menu.y }}
           role="menu"
         >
-          {menuDoc ? (
-            <button
-              type="button"
-              role="menuitem"
-              className={menuStyles.option}
-              onClick={() => {
-                setMenu(null)
-                onManageChunks(menuDoc)
-              }}
-            >
-              <span className={menuStyles.icon}>
-                <IconLayers16 />
-              </span>
-              {t('manageChunks')}
-            </button>
-          ) : null}
           <button
             type="button"
             role="menuitem"
@@ -754,7 +893,7 @@ export const KnowledgeSidebar = ({
               type="button"
               role="menuitem"
               className={menuStyles.option}
-              disabled={reindexingDocId === menuDoc.id}
+              disabled={reindexingDocId === menuDoc.id || menuDoc.status === 'processing'}
               onClick={() => {
                 setMenu(null)
                 onReindexDoc(menuDoc)
@@ -763,7 +902,13 @@ export const KnowledgeSidebar = ({
               <span className={menuStyles.icon}>
                 <IconRefreshOutline16 />
               </span>
-              {reindexingDocId === menuDoc.id ? t('knowledgeReindexing') : t('knowledgeReindex')}
+              {menuDoc.status === 'processing'
+                ? t('knowledgeStatusProcessing')
+                : reindexingDocId === menuDoc.id
+                  ? t('knowledgeReindexing')
+                  : menuDoc.status === 'failed'
+                    ? t('knowledgeRetryProcess')
+                    : t('knowledgeReindex')}
             </button>
           ) : null}
           {menuDoc ? (
@@ -796,6 +941,54 @@ export const KnowledgeSidebar = ({
                 <IconCopyOutline16 />
               </span>
               {t('knowledgeCopy')}
+            </button>
+          ) : null}
+          {menuFolder ? (
+            <button
+              type="button"
+              role="menuitem"
+              className={menuStyles.option}
+              onClick={() => {
+                setMenu(null)
+                onUploadToFolder(menuFolder)
+              }}
+            >
+              <span className={menuStyles.icon}>
+                <IconUploadOutline14 />
+              </span>
+              {t('uploadDocument')}
+            </button>
+          ) : null}
+          {menuDoc ? (
+            <button
+              type="button"
+              role="menuitem"
+              className={menuStyles.option}
+              onClick={() => {
+                setMenu(null)
+                onManageChunks(menuDoc)
+              }}
+            >
+              <span className={menuStyles.icon}>
+                <IconLayers16 />
+              </span>
+              {t('manageChunks')}
+            </button>
+          ) : null}
+          {menuDoc ? (
+            <button
+              type="button"
+              role="menuitem"
+              className={menuStyles.option}
+              onClick={() => {
+                setMenu(null)
+                onEnterSelection(menuDoc.id)
+              }}
+            >
+              <span className={menuStyles.icon}>
+                <IconMultiSelect16 />
+              </span>
+              {t('multiSelectAction')}
             </button>
           ) : null}
           <button

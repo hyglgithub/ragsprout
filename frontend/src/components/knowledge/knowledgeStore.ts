@@ -1,11 +1,16 @@
 import { create } from 'zustand'
 import { translate, type TranslationKey } from '../../i18n/index.js'
 import {
+  batchDeleteKnowledgeDocuments,
+  batchMoveKnowledgeDocuments,
+  batchReindexKnowledgeDocuments,
   copyKnowledgeDocument,
   createFolder as createFolderApi,
   deleteFolder as deleteFolderApi,
   deleteKnowledgeDocument,
+  fetchKnowledgeDocStatus,
   fetchKnowledgeTree,
+  importKnowledgeUrl,
   moveKnowledgeDocument,
   reindexKnowledgeDocument,
   renameKnowledgeDocument,
@@ -26,6 +31,29 @@ const ACTIVE_KEY = 'ragsprout:knowledge:active-doc'
 export type DeleteTarget =
   | { type: 'doc'; doc: KnowledgeDoc }
   | { type: 'folder'; folder: KnowledgeFolder }
+  | { type: 'batch'; docIds: string[] }
+
+const patchTreeDocs = (
+  tree: KnowledgeTree,
+  patches: Map<string, Partial<KnowledgeDoc>>
+): KnowledgeTree => ({
+  folders: tree.folders.map((folder) => ({
+    ...folder,
+    documents: folder.documents.map((doc) => {
+      const patch = patches.get(doc.id)
+      return patch ? { ...doc, ...patch } : doc
+    }),
+  })),
+  rootDocuments: tree.rootDocuments.map((doc) => {
+    const patch = patches.get(doc.id)
+    return patch ? { ...doc, ...patch } : doc
+  }),
+})
+
+const collectDocs = (tree: KnowledgeTree): KnowledgeDoc[] => [
+  ...tree.rootDocuments,
+  ...tree.folders.flatMap((folder) => folder.documents),
+]
 
 const toastError = (key: TranslationKey, cause: unknown) => {
   showToast({
@@ -46,12 +74,18 @@ type KnowledgeState = {
   expandedFolders: Set<string>
   uploading: boolean
   uploadDialogOpen: boolean
+  urlDialogOpen: boolean
+  importingUrl: boolean
   searchOpen: boolean
   moveTarget: KnowledgeDoc | null
   copyTarget: KnowledgeDoc | null
   deleteTarget: DeleteTarget | null
   deleting: boolean
   reindexingDocId: string | null
+  selectionMode: boolean
+  selectedDocIds: Set<string>
+  selectionAnchorId: string | null
+  batchMoveOpen: boolean
 
   load: () => Promise<void>
   refresh: () => Promise<void>
@@ -63,7 +97,10 @@ type KnowledgeState = {
   closeChunkManager: () => void
   openUploadDialog: () => void
   closeUploadDialog: () => void
+  openUrlDialog: () => void
+  closeUrlDialog: () => void
   uploadPickedFiles: (list: FileList | File[] | null, folderId: string | null) => Promise<void>
+  importUrl: (url: string, folderId: string | null) => Promise<boolean>
   openSearch: () => void
   closeSearch: () => void
   selectSearchResult: (docId: string) => void
@@ -82,6 +119,14 @@ type KnowledgeState = {
   closeDelete: () => void
   confirmDelete: () => Promise<void>
   reindexDoc: (doc: KnowledgeDoc) => Promise<void>
+  enterSelectionMode: (initialDocId?: string) => void
+  exitSelectionMode: () => void
+  toggleDocSelected: (docId: string, range?: boolean) => void
+  requestBatchDelete: () => void
+  openBatchMove: () => void
+  closeBatchMove: () => void
+  confirmBatchMove: (folderId: string | null) => Promise<void>
+  batchReindexDocs: () => Promise<void>
 }
 
 /** 知识库目录树、当前文档、弹框状态：侧边栏（目录树）与主区域（查看器）共享 */
@@ -119,13 +164,131 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => {
     if (chunkDocId && !findDoc(tree, chunkDocId)) {
       chunkDocId = null
     }
-    set({ tree, initialized: true, expandedFolders: expanded, activeDocId: activeId, chunkDocId })
+    let selectedDocIds = state.selectedDocIds
+    if (selectedDocIds.size > 0) {
+      const existing = new Set(collectDocs(tree).map((doc) => doc.id))
+      const pruned = new Set([...selectedDocIds].filter((id) => existing.has(id)))
+      if (pruned.size !== selectedDocIds.size) {
+        selectedDocIds = pruned
+      }
+    }
+    let selectionAnchorId = state.selectionAnchorId
+    if (selectionAnchorId && !findDoc(tree, selectionAnchorId)) {
+      selectionAnchorId = null
+    }
+    set({
+      tree,
+      initialized: true,
+      expandedFolders: expanded,
+      activeDocId: activeId,
+      chunkDocId,
+      selectedDocIds,
+      selectionAnchorId,
+    })
+  }
+
+  let pollTimer: ReturnType<typeof setTimeout> | null = null
+  let pollInFlight = false
+
+  function schedulePoll(delay = 1200) {
+    if (pollTimer !== null) {
+      return
+    }
+    pollTimer = setTimeout(() => {
+      pollTimer = null
+      void pollTick()
+    }, delay)
+  }
+
+  async function pollTick() {
+    if (pollInFlight) {
+      return
+    }
+    const state = get()
+    if (!state.tree) {
+      return
+    }
+    const processing = collectDocs(state.tree).filter((doc) => doc.status === 'processing')
+    if (processing.length === 0) {
+      return
+    }
+    pollInFlight = true
+    const patches = new Map<string, Partial<KnowledgeDoc>>()
+    const finished: { doc: KnowledgeDoc; status: string; error?: string }[] = []
+    let needsRefresh = false
+    try {
+      const results = await Promise.all(
+        processing.map(async (doc) => {
+          try {
+            return { doc, status: await fetchKnowledgeDocStatus(doc.id) }
+          } catch {
+            return { doc, status: null }
+          }
+        })
+      )
+      for (const { doc, status } of results) {
+        if (!status) {
+          needsRefresh = true
+          continue
+        }
+        patches.set(doc.id, {
+          status: status.status,
+          stage: status.stage,
+          progress: status.progress,
+          error: status.error,
+          chunkCount: status.chunkCount,
+          name: status.name,
+          fileSize: status.fileSize,
+          importedAt: status.importedAt,
+          importUrl: status.importUrl,
+        })
+        if (status.status !== 'processing') {
+          finished.push({ doc, status: status.status || 'indexed', error: status.error })
+        }
+      }
+      if (patches.size > 0) {
+        const current = get().tree
+        if (current) {
+          set({ tree: patchTreeDocs(current, patches) })
+        }
+      }
+      for (const item of finished) {
+        if (item.status === 'failed') {
+          showToast({
+            type: 'error',
+            key: 'knowledgeDocProcessFailed',
+            params: { name: item.doc.name, message: item.error || '' },
+          })
+        } else if (item.status === 'indexed') {
+          showToast({
+            key: 'knowledgeProcessDone',
+            params: { name: item.doc.name },
+          })
+        }
+      }
+      if (finished.length > 0 || needsRefresh) {
+        await refresh()
+      }
+    } finally {
+      pollInFlight = false
+      if (needsRefresh) {
+        schedulePoll(2500)
+      } else {
+        const current = get().tree
+        if (current && collectDocs(current).some((doc) => doc.status === 'processing')) {
+          schedulePoll()
+        }
+      }
+    }
   }
 
   const refresh = async () => {
     const next = await fetchKnowledgeTree()
     applyTree(next)
     set({ loadError: null })
+    if (collectDocs(next).some((doc) => doc.status === 'processing')) {
+      schedulePoll()
+    }
   }
 
   return {
@@ -138,12 +301,18 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => {
     expandedFolders: new Set(),
     uploading: false,
     uploadDialogOpen: false,
+    urlDialogOpen: false,
+    importingUrl: false,
     searchOpen: false,
     moveTarget: null,
     copyTarget: null,
     deleteTarget: null,
     deleting: false,
     reindexingDocId: null,
+    selectionMode: false,
+    selectedDocIds: new Set(),
+    selectionAnchorId: null,
+    batchMoveOpen: false,
 
     load: async () => {
       set({ loading: true, loadError: null })
@@ -205,6 +374,12 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => {
 
     openUploadDialog: () => set({ uploadDialogOpen: true }),
     closeUploadDialog: () => set({ uploadDialogOpen: false }),
+    openUrlDialog: () => set({ urlDialogOpen: true }),
+    closeUrlDialog: () => {
+      if (!get().importingUrl) {
+        set({ urlDialogOpen: false })
+      }
+    },
 
     uploadPickedFiles: async (list, folderId) => {
       const files = list === null ? [] : Array.isArray(list) ? list : Array.from(list)
@@ -257,10 +432,13 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => {
         if (first) {
           get().expandFolder(first.folderId)
           setActiveDoc(first.id)
-          if (!first.indexed) {
-            showToast(translate('knowledgeUploadNotIndexed'))
-          } else if (first.duplicate) {
+          if (first.duplicate) {
             showToast(translate('knowledgeUploadDuplicate'))
+          } else if (first.status === 'processing') {
+            showToast({ key: 'knowledgeUploadProcessing', params: { name: first.name } })
+            schedulePoll()
+          } else if (!first.indexed) {
+            showToast(translate('knowledgeUploadNotIndexed'))
           } else if (first.autoRenamed) {
             showToast(translate('knowledgeUploadAutoRenamed', { name: first.name }))
           } else {
@@ -275,6 +453,30 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => {
         toastError('uploadFailed', cause)
       } finally {
         set({ uploading: false })
+      }
+    },
+
+    importUrl: async (url, folderId) => {
+      if (get().importingUrl) {
+        return false
+      }
+      set({ importingUrl: true })
+      try {
+        const result = await importKnowledgeUrl(url, folderId)
+        await get().refresh()
+        get().expandFolder(result.folderId)
+        setActiveDoc(result.id)
+        if (result.duplicate) {
+          showToast(translate('knowledgeImportUrlDuplicate'))
+        } else {
+          showToast(translate('knowledgeImportUrlSuccess'))
+        }
+        return true
+      } catch (cause) {
+        toastError('knowledgeImportUrlFailed', cause)
+        return false
+      } finally {
+        set({ importingUrl: false })
       }
     },
 
@@ -390,13 +592,40 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => {
           const result = await deleteFolderApi(folderId)
           set({ deleteTarget: null })
           const expanded = new Set(get().expandedFolders)
-          expanded.delete(folderId)
-          set({ expandedFolders: expanded })
+          const removeIds = new Set(target.folder.documents.map((doc) => doc.id))
+          const nextSelected = new Set([...get().selectedDocIds].filter((id) => !removeIds.has(id)))
+          const anchor = get().selectionAnchorId
+          set({
+            expandedFolders: expanded,
+            selectedDocIds: nextSelected,
+            selectionAnchorId: anchor && removeIds.has(anchor) ? null : anchor,
+          })
           await get().refresh()
           if (result.failedDocuments && result.failedDocuments.length > 0) {
             showToast({ type: 'error', key: 'knowledgeDeletePartial' })
           } else {
             showToast(translate('deleteSuccess'))
+          }
+        } else if (target.type === 'batch') {
+          const ids = target.docIds
+          const result = await batchDeleteKnowledgeDocuments(ids)
+          set({
+            deleteTarget: null,
+            selectionMode: false,
+            selectedDocIds: new Set(),
+            selectionAnchorId: null,
+          })
+          if (get().chunkDocId && ids.includes(get().chunkDocId as string)) {
+            set({ chunkDocId: null })
+          }
+          await get().refresh()
+          if (result.failedDocuments && result.failedDocuments.length > 0) {
+            showToast({ type: 'error', key: 'knowledgeBatchDeleteFailed' })
+          } else {
+            showToast({
+              key: 'knowledgeBatchDeleteSuccess',
+              params: { count: result.deleted ?? ids.length },
+            })
           }
         } else {
           const docId = target.doc.id
@@ -413,7 +642,11 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => {
         }
       } catch (cause) {
         toastError(
-          target.type === 'folder' ? 'knowledgeDeleteFolderFailed' : 'deleteFailed',
+          target.type === 'folder'
+            ? 'knowledgeDeleteFolderFailed'
+            : target.type === 'batch'
+              ? 'knowledgeBatchDeleteFailed'
+              : 'deleteFailed',
           cause
         )
       } finally {
@@ -421,18 +654,136 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => {
       }
     },
 
+    enterSelectionMode: (initialDocId?: string) =>
+      set({
+        selectionMode: true,
+        selectedDocIds: initialDocId ? new Set([initialDocId]) : new Set(),
+        selectionAnchorId: initialDocId ?? null,
+      }),
+
+    exitSelectionMode: () =>
+      set({ selectionMode: false, selectedDocIds: new Set(), selectionAnchorId: null }),
+
+    toggleDocSelected: (docId, range = false) => {
+      const state = get()
+      const tree = state.tree
+      if (!tree) {
+        return
+      }
+      // Shift + 点击：按当前可见顺序把锚点与目标之间的文档全部加入选中
+      if (range && state.selectionAnchorId && state.selectionAnchorId !== docId) {
+        const order: string[] = []
+        for (const folder of tree.folders) {
+          if (state.expandedFolders.has(folder.id)) {
+            order.push(...folder.documents.map((doc) => doc.id))
+          }
+        }
+        order.push(...tree.rootDocuments.map((doc) => doc.id))
+        const start = order.indexOf(state.selectionAnchorId)
+        const end = order.indexOf(docId)
+        if (start >= 0 && end >= 0) {
+          const [lo, hi] = start < end ? [start, end] : [end, start]
+          const next = new Set(state.selectedDocIds)
+          for (let index = lo; index <= hi; index += 1) {
+            next.add(order[index])
+          }
+          set({ selectedDocIds: next })
+          return
+        }
+      }
+      set((current) => {
+        const next = new Set(current.selectedDocIds)
+        if (next.has(docId)) {
+          next.delete(docId)
+        } else {
+          next.add(docId)
+        }
+        return { selectedDocIds: next, selectionAnchorId: docId }
+      })
+    },
+
+    requestBatchDelete: () => {
+      const ids = [...get().selectedDocIds]
+      if (ids.length === 0) {
+        return
+      }
+      set({ deleteTarget: { type: 'batch', docIds: ids } })
+    },
+
+    openBatchMove: () => {
+      if (get().selectedDocIds.size === 0) {
+        return
+      }
+      set({ batchMoveOpen: true })
+    },
+
+    closeBatchMove: () => set({ batchMoveOpen: false }),
+
+    confirmBatchMove: async (folderId) => {
+      const ids = [...get().selectedDocIds]
+      set({ batchMoveOpen: false })
+      if (ids.length === 0) {
+        return
+      }
+      try {
+        const result = await batchMoveKnowledgeDocuments(ids, folderId)
+        await get().refresh()
+        get().expandFolder(folderId)
+        set({ selectionMode: false, selectedDocIds: new Set(), selectionAnchorId: null })
+        showToast({
+          key: 'knowledgeBatchMoveSuccess',
+          params: { count: result.moved ?? ids.length },
+        })
+      } catch (cause) {
+        toastError('knowledgeBatchMoveFailed', cause)
+      }
+    },
+
+    batchReindexDocs: async () => {
+      const ids = [...get().selectedDocIds]
+      if (ids.length === 0) {
+        return
+      }
+      try {
+        const result = await batchReindexKnowledgeDocuments(ids)
+        const started = result.started?.length ?? 0
+        const skipped = result.skipped?.length ?? 0
+        await get().refresh()
+        set({ selectionMode: false, selectedDocIds: new Set(), selectionAnchorId: null })
+        if (skipped > 0) {
+          showToast({
+            key: 'knowledgeBatchReindexSkipped',
+            params: { started, skipped },
+          })
+        } else {
+          showToast({
+            key: 'knowledgeBatchReindexStarted',
+            params: { count: started },
+          })
+        }
+        schedulePoll()
+      } catch (cause) {
+        toastError('knowledgeBatchReindexFailed', cause)
+      }
+    },
+
     reindexDoc: async (doc) => {
-      if (get().reindexingDocId) {
+      if (get().reindexingDocId || doc.status === 'processing') {
         return
       }
       set({ reindexingDocId: doc.id })
       try {
         const result = await reindexKnowledgeDocument(doc.id)
         await get().refresh()
-        showToast({
-          key: 'knowledgeReindexSuccess',
-          params: { count: result.chunkCount },
-        })
+        if (result.status === 'processing') {
+          showToast(translate('knowledgeReindexStarted'))
+          schedulePoll()
+        } else {
+          showToast({
+            key: 'knowledgeReindexSuccess',
+            params: { count: result.chunkCount },
+          })
+        }
       } catch (cause) {
         toastError('knowledgeReindexFailed', cause)
       } finally {

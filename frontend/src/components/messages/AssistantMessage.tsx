@@ -1,7 +1,7 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
 import { memo } from 'react'
-import { IconFileText16, IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
+import { IconFileText16, IconLinkOutline16, IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
 import { describeReply } from '../../services/chat/describe.js'
 import { canContinueReply } from '../../services/chat/reply.js'
 import { continueReply, regenerateReply } from '../../services/chat/store.js'
@@ -14,6 +14,7 @@ import { Markdown } from '../markdown/Markdown.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
 import { ReadAloudButton } from './ReadAloudButton.js'
 import { CopyButton } from './CopyButton.js'
+import { AgentStepsPanel } from './AgentStepsPanel.js'
 import { ReplyArea } from './ReplyArea.js'
 import { useReplyView } from './useReplyView.js'
 import {
@@ -53,8 +54,10 @@ export const AssistantMessage = memo(function AssistantMessage({
   const copyText = responseText || notice?.text
   const waiting = streaming && view.steps.length === 0 && !view.answer
   const summaryEntry = `${message.id}-summary`
+  const webSummaryEntry = `${message.id}-web-sources`
   return (
     <div className={styles.message}>
+      <AgentStepsPanel message={message} streaming={streaming} />
       {refused ? null : (
         <ReplyArea
           message={message}
@@ -111,7 +114,15 @@ export const AssistantMessage = memo(function AssistantMessage({
       {!streaming && !refused && view.searchResults.length > 0 ? (
         <div
           className={clsx(styles.summary, panelEntry === summaryEntry && styles.summaryActive)}
+          role="button"
+          tabIndex={0}
           onClick={() => toggleSearchPanel(summaryEntry, view.searchResults)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              toggleSearchPanel(summaryEntry, view.searchResults)
+            }
+          }}
         >
           <span className={styles.summaryIcon}>
             <IconFileText16 />
@@ -120,6 +131,32 @@ export const AssistantMessage = memo(function AssistantMessage({
             {t(
               view.searchResults.length === 1 ? 'messageSearchSummary' : 'messageSearchSummaries',
               { count: view.searchResults.length }
+            )}
+          </span>
+        </div>
+      ) : null}
+      {!streaming && !refused && view.webSources.length > 0 ? (
+        <div
+          className={clsx(styles.summary, panelEntry === webSummaryEntry && styles.summaryActive)}
+          role="button"
+          tabIndex={0}
+          onClick={() => toggleSearchPanel(webSummaryEntry, view.webSources)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              toggleSearchPanel(webSummaryEntry, view.webSources)
+            }
+          }}
+        >
+          <span className={styles.summaryIcon}>
+            <IconLinkOutline16 />
+          </span>
+          <span>
+            {t(
+              view.webSources.length === 1
+                ? 'messageWebSourceSummary'
+                : 'messageWebSourceSummaries',
+              { count: view.webSources.length }
             )}
           </span>
         </div>

@@ -15,7 +15,9 @@ import java.util.Map;
 public class DocumentRepository {
 
     private static final String COLUMNS =
-            "doc_id, name, source, upload_time, chunk_count, file_hash, file_path, folder_id, sort_order";
+            "doc_id, name, source, upload_time, chunk_count, file_hash, file_path, folder_id, sort_order, "
+                    + "import_url, import_time, process_status, process_stage, process_progress, process_error, "
+                    + "process_started_at, process_finished_at, file_size";
 
     private final JdbcTemplate jdbc;
 
@@ -48,6 +50,63 @@ public class DocumentRepository {
                 fileHash
         );
         return results.isEmpty() ? null : results.get(0);
+    }
+
+    public Map<String, Object> findByImportUrl(String importUrl) {
+        List<Map<String, Object>> results = jdbc.queryForList(
+                "SELECT " + COLUMNS + " FROM documents WHERE import_url = ? LIMIT 1",
+                importUrl
+        );
+        return results.isEmpty() ? null : results.get(0);
+    }
+
+    public void updateImportInfo(String docId, String importUrl, String importTime) {
+        jdbc.update("UPDATE documents SET import_url = ?, import_time = ? WHERE doc_id = ?",
+                importUrl, importTime, docId);
+    }
+
+    // ---------- async processing state ----------
+
+    public void updateFileSize(String docId, long fileSize) {
+        jdbc.update("UPDATE documents SET file_size = ? WHERE doc_id = ?", fileSize, docId);
+    }
+
+    public void setProcessState(String docId, String status, String stage, Integer progress, String error) {
+        jdbc.update("UPDATE documents SET process_status = ?, process_stage = ?, process_progress = ?, "
+                + "process_error = ? WHERE doc_id = ?", status, stage, progress, error, docId);
+    }
+
+    /** 仅当文档仍在 processing 状态时更新阶段/进度，避免覆盖超时任务已写入的失败状态 */
+    public int updateProcessProgress(String docId, String stage, int progress) {
+        return jdbc.update("UPDATE documents SET process_stage = ?, process_progress = ? "
+                + "WHERE doc_id = ? AND process_status = 'processing'", stage, progress, docId);
+    }
+
+    public void markProcessStarted(String docId, String startedAt) {
+        jdbc.update("UPDATE documents SET process_started_at = ?, process_finished_at = NULL WHERE doc_id = ?",
+                startedAt, docId);
+    }
+
+    public void markProcessFinished(String docId, String finishedAt) {
+        jdbc.update("UPDATE documents SET process_finished_at = ? WHERE doc_id = ?", finishedAt, docId);
+    }
+
+    /** 仅当仍处于 processing 时标记为 indexed（原子条件更新，防止超时回收后的迟到结果覆盖状态） */
+    public int markIndexedIfProcessing(String docId) {
+        return jdbc.update("UPDATE documents SET process_status = 'indexed', process_stage = 'done', "
+                + "process_progress = 100, process_error = NULL WHERE doc_id = ? AND process_status = 'processing'",
+                docId);
+    }
+
+    public List<Map<String, Object>> listProcessingDocuments() {
+        return jdbc.queryForList(
+                "SELECT doc_id, process_started_at, process_progress FROM documents WHERE process_status = 'processing'");
+    }
+
+    public String findProcessStatus(String docId) {
+        List<String> rows = jdbc.query("SELECT process_status FROM documents WHERE doc_id = ? LIMIT 1",
+                (rs, rowNum) -> rs.getString(1), docId);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     /** 某个作用域内的文档（folderId 为 null 表示根目录），按排序值升序 */
@@ -133,6 +192,14 @@ public class DocumentRepository {
                 String.class, docId
         );
         return results.isEmpty() ? null : results.get(0);
+    }
+
+    /** 某个文件夹下的文档 ID（按显示顺序） */
+    public List<String> findDocIdsByFolder(String folderId) {
+        return jdbc.queryForList(
+                "SELECT doc_id FROM documents WHERE folder_id = ? ORDER BY sort_order ASC, upload_time DESC",
+                String.class, folderId
+        );
     }
 
     public void delete(String docId) {

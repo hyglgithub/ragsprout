@@ -95,7 +95,15 @@ export const useChatStore = create<ChatState>(() => ({
 const { getState: get, setState: set } = useChatStore
 
 const sortSessions = (sessions: SessionSummary[]) =>
-  [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)
+  [...sessions].sort((a, b) => {
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) {
+      return a.pinned ? -1 : 1
+    }
+    if (a.pinned) {
+      return (b.pinnedAt ?? b.updatedAt) - (a.pinnedAt ?? a.updatedAt)
+    }
+    return b.updatedAt - a.updatedAt
+  })
 
 const getSession = (id: string) => {
   const cache = get().sessionCache
@@ -168,7 +176,7 @@ const updateSession = (id: string, update: (session: Session) => Session) =>
         ? state.sessions
         : sortSessions(
             state.sessions.map((summary) =>
-              summary.id === id ? toSessionSummary(session) : summary
+              summary.id === id ? { ...summary, ...toSessionSummary(session) } : summary
             )
           ),
     }
@@ -445,6 +453,48 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
   }
 }
 
+/** 批量置顶 / 取消置顶；先乐观更新列表与分组，失败时回滚并提示。 */
+export const pinSessions = async (ids: string[], pinned: boolean): Promise<boolean> => {
+  const targets = new Set(ids)
+  if (targets.size === 0 || get().importingHistory) {
+    return false
+  }
+  const previous = new Map<string, Pick<SessionSummary, 'pinned' | 'pinnedAt'>>()
+  const now = Date.now()
+  let changed = false
+  set((state) => {
+    const sessions = state.sessions.map((session) => {
+      if (!targets.has(session.id) || Boolean(session.pinned) === pinned) {
+        return session
+      }
+      previous.set(session.id, { pinned: session.pinned, pinnedAt: session.pinnedAt })
+      changed = true
+      return pinned
+        ? { ...session, pinned: true, pinnedAt: now }
+        : { ...session, pinned: false, pinnedAt: undefined }
+    })
+    return changed ? { sessions: sortSessions(sessions) } : state
+  })
+  if (!changed) {
+    return true
+  }
+  try {
+    await db.setSessionsPinned([...targets], pinned)
+    return true
+  } catch (error) {
+    set((state) => ({
+      sessions: sortSessions(
+        state.sessions.map((session) => {
+          const before = previous.get(session.id)
+          return before ? { ...session, ...before } : session
+        })
+      ),
+    }))
+    db.reportStorageError('pin session')(error)
+    return false
+  }
+}
+
 export const newChat = () => {
   if (!get().importingHistory) {
     set({ activeId: null })
@@ -579,7 +629,7 @@ export const sendMessage = (targetSessionId: string | null) => {
     sessionId = session.id
     touchSession(session.id)
     set((state) => ({
-      sessions: [toSessionSummary(session), ...state.sessions],
+      sessions: sortSessions([toSessionSummary(session), ...state.sessions]),
       sessionCache: { ...state.sessionCache, [session.id]: session },
       activeId: session.id,
     }))
@@ -1099,7 +1149,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         )
         const blockIndexes = new Map<number, number>()
         for await (const event of events) {
-          receivedContent ||= event.type === 'content_block_start'
+          receivedContent ||= event.type === 'content_block_start' || event.type === 'agent_step'
           if (
             event.type === 'message_delta' &&
             (event.delta.stop_reason === 'end_turn' || event.delta.stop_reason === 'max_tokens') &&

@@ -147,6 +147,10 @@ public class FunctionCallService {
         if (handler == null) {
             return "{\"error\": \"未知的工具: " + functionName + "\"}";
         }
+        // 旧链路只允许通用/legacyOnly 工具；拒绝 agent 专用工具与联网工具（防御伪造调用）
+        if (handler.agentOnly() || handler.requiresWebSearch()) {
+            return "{\"error\": \"工具不可用: " + functionName + "\"}";
+        }
         try {
             JsonObject args = JsonParser.parseString(arguments).getAsJsonObject();
             return handler.execute(args);

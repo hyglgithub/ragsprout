@@ -6,7 +6,7 @@ export const SUPPORTED_EXTENSIONS: readonly string[] = [
   'xlsx', 'xltx', 'xlsm', 'xlsb', 'xls', 'xlt', 'xla', 'xlam', 'xltm',
   'csv', 'tsv', 'ods', 'fods', 'dbf',
   // 演示文稿
-  'pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm',
+  'pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'ppt', 'pot', 'pps',
   // PDF
   'pdf',
   // Markdown / 纯文本 / 代码
@@ -29,6 +29,12 @@ export const MAX_FILE_SIZE = 100 * 1024 * 1024
 export function extOf(name: string): string {
   const index = name.lastIndexOf('.')
   return index <= 0 ? '' : name.slice(index + 1).toLowerCase()
+}
+
+/** 把文档名拆成不含后缀的主体和 ".后缀"，重命名时只编辑主体、提交时拼回后缀 */
+export function splitDocName(name: string): { base: string; ext: string } {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? { base: name.slice(0, dot), ext: name.slice(dot) } : { base: name, ext: '' }
 }
 
 export function isSupportedFileName(name: string): boolean {

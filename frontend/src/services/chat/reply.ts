@@ -1,3 +1,4 @@
+import { translate } from '../../i18n/index.js'
 import type {
   AssistantBlockParam,
   FileBlockParam,
@@ -117,11 +118,17 @@ export const applyEvent = (
       if (index === undefined) {
         return next
       }
+      const block = next.blocks[index]
+      // 文本块保留临时索引映射：最终 thinking 晚于正文到达时，
+      // done 阶段的 citations_delta 仍需挂回已停止的正文块。
+      if (block?.type === 'text') {
+        return next
+      }
       blockIndexes.delete(event.index)
-      return updateBlock(next, index, (block) =>
-        block.type === 'thinking' && block.startedAt !== undefined && block.endedAt === undefined
-          ? { ...block, endedAt: now }
-          : block
+      return updateBlock(next, index, (item) =>
+        item.type === 'thinking' && item.startedAt !== undefined && item.endedAt === undefined
+          ? { ...item, endedAt: now }
+          : item
       )
     }
     case 'message_delta':
@@ -131,6 +138,31 @@ export const applyEvent = (
         stopDetails: event.delta.stop_details,
         usage: event.usage ?? next.usage,
       }
+    case 'agent_step': {
+      const step = event.step
+      const index = next.blocks.findIndex(
+        (block) =>
+          block.type === 'agent_step' &&
+          block.toolCallId === step.toolCallId &&
+          block.tool === step.tool
+      )
+      if (index >= 0) {
+        const blocks = [...next.blocks]
+        blocks[index] = step
+        return { ...next, blocks }
+      }
+      return { ...next, blocks: [...next.blocks, step] }
+    }
+    case 'agent_web_sources': {
+      const block = { type: 'agent_web_sources' as const, sources: event.sources }
+      const index = next.blocks.findIndex((item) => item.type === 'agent_web_sources')
+      if (index >= 0) {
+        const blocks = [...next.blocks]
+        blocks[index] = block
+        return { ...next, blocks }
+      }
+      return { ...next, blocks: [...next.blocks, block] }
+    }
     default:
       return next
   }
@@ -152,6 +184,20 @@ export const settleReply = (
   blocks: reply.blocks.flatMap((block): ReplyBlock[] => {
     if (reply.stopReason === 'refusal' && (block.type === 'thinking' || block.type === 'text')) {
       return []
+    }
+    if (block.type === 'agent_web_sources') {
+      return [block]
+    }
+    // 停止/出错时仍在运行的 agent 步骤标记为失败，避免界面一直显示“进行中”。
+    if (status !== 'done' && block.type === 'agent_step' && block.status === 'running') {
+      return [
+        {
+          ...block,
+          status: 'error',
+          summary: block.summary ?? translate('agentStepInterruptedSummary'),
+          error: block.error ?? translate('agentStepInterruptedError'),
+        },
+      ]
     }
     return block.type === 'thinking' && block.startedAt !== undefined && block.endedAt === undefined
       ? [{ ...block, endedAt: now }]
@@ -179,6 +225,7 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
         block.type === 'server_tool_use' ||
         block.type === 'web_search_tool_result' ||
         block.type === 'web_fetch_tool_result' ||
+        block.type === 'agent_step' ||
         (block.type === 'text' && block.isTemplate)
     )
   ) {

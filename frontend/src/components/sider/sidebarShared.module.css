@@ -89,6 +89,7 @@
 
 /* ---------- 可选中行（会话项 / 目录项） ---------- */
 .item {
+  --row-bg: var(--dsw-specific-sidebar-fill);
   position: relative;
   display: flex;
   align-items: center;
@@ -104,33 +105,52 @@
 }
 
 .itemActive {
+  --row-bg: var(--dsw-specific-sidebar-nav-item-active-accent);
   background-color: var(--dsw-specific-sidebar-nav-item-active-accent);
   color: var(--dsw-alias-brand-primary-invert);
 }
 
-/* 行尾「更多」按钮：桌面端悬停 / 选中 / 聚焦时显示，触屏常显 */
-.rowAction {
+/* 行尾操作区：绝对定位覆盖在标题右端，用与行背景同色的渐变把文字融入背景
+   （文字可以一直延伸到按钮下方，而不是在一条竖线上被截断） */
+.rowActions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
   display: none;
-  flex-shrink: 0;
+  box-sizing: border-box;
   align-items: center;
-  justify-content: center;
-  margin-left: 4px;
+  gap: 2px;
+  padding: 0 6px 0 23px;
+  border-radius: 0 12px 12px 0;
+  background-image: linear-gradient(
+    90deg,
+    transparent 0,
+    color-mix(in srgb, var(--row-bg) 50%, transparent) 11px,
+    var(--row-bg) 23px
+  );
+  pointer-events: none;
+}
+
+.rowActions > * {
+  pointer-events: auto;
 }
 
 @media (hover: hover) {
   .item:not(.itemActive):hover {
+    --row-bg: var(--dsw-specific-sidebar-nav-item-hover);
     background-color: var(--dsw-specific-sidebar-nav-item-hover);
   }
 
-  .item:hover .rowAction,
-  .itemActive .rowAction,
-  .item:focus-within .rowAction {
+  .item:hover .rowActions,
+  .itemActive .rowActions,
+  .item:focus-within .rowActions {
     display: flex;
   }
 }
 
 @media (hover: none) {
-  .rowAction {
+  .rowActions {
     display: flex;
   }
 }
@@ -170,4 +190,173 @@
     border-radius: 16px;
     font-size: 16px;
   }
+}
+
+/* ---------- DeepSeek 风多选模式：入口 / 标题栏 / 复选框 / 底部动作栏 ---------- */
+
+.selectEntryBtn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.selectEntryBtn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.selectEntryBtn svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.selectionBar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 2px 0 10px;
+}
+
+.selectionTitle {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selectionClose {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.selectionClose:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.selectionClose svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+/* 20px 圆形复选框：未选为 1.5px 内描边圆环，选中为品牌蓝 + 白勾 */
+.checkSlot {
+  display: flex;
+  flex: 0 0 20px;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 24px;
+  margin-right: 6px;
+}
+
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+  box-shadow: inset 0 0 0 1.5px var(--dsw-alias-border-l2);
+  transition:
+    background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.checkbox svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.checkboxActive {
+  background: var(--dsw-alias-brand-primary);
+  box-shadow: none;
+}
+
+/* 底部操作栏：等宽大按钮，无外框，按钮间细分隔线 */
+.actionFooter {
+  display: flex;
+  flex-shrink: 0;
+  align-items: stretch;
+  height: 62px;
+}
+
+.actionFooterBtn {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.actionFooterBtn + .actionFooterBtn {
+  border-left: 1px solid var(--dsw-alias-border-l1);
+}
+
+.actionFooterBtn:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.actionFooterBtn:disabled {
+  color: var(--dsw-alias-label-caption);
+  cursor: default;
+}
+
+.actionFooterBtn svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+.actionFooterDanger {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.actionFooterDanger:disabled {
+  color: var(--dsw-alias-label-caption);
 }

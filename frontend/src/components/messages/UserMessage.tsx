@@ -57,6 +57,20 @@ export const UserMessage = memo(function UserMessage({
     }
   }, [editing, draft])
 
+  // 进入编辑时聚焦并把光标放到文本末尾（而不是开头或全选）
+  useLayoutEffect(() => {
+    if (!editing) {
+      return
+    }
+    const textarea = textareaRef.current
+    if (!textarea) {
+      return
+    }
+    textarea.focus({ preventScroll: true })
+    const end = textarea.value.length
+    textarea.setSelectionRange(end, end)
+  }, [editing])
+
   const sendEdit = () => {
     if (canSend && ensureApiKey() && editMessage(sessionId, message.id, draft.trim())) {
       stopReadAloud()
@@ -65,7 +79,10 @@ export const UserMessage = memo(function UserMessage({
   }
 
   return (
-    <div className={clsx(styles.container, isFirst && styles.isFirst)}>
+    <div
+      className={clsx(styles.container, isFirst && styles.isFirst)}
+      data-user-message-id={message.id}
+    >
       {message.files.length > 0 ? (
         <div
           className={clsx(
@@ -89,7 +106,6 @@ export const UserMessage = memo(function UserMessage({
             ref={textareaRef}
             className={styles.textarea}
             aria-label={t('editMessage')}
-            autoFocus
             rows={1}
             value={draft}
             disabled={busy}

@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "RAG", description = "RAG query and health endpoints")
 public class RagController {
 
+    private static final int MAX_QUESTION_LENGTH = 2000;
+
     private final RagPipeline ragPipeline;
 
     @PostMapping("/query")
@@ -26,8 +28,17 @@ public class RagController {
             throw new com.ragsprout.agent.exception.RagException(
                     "INVALID_QUESTION", "问题不能为空");
         }
+        if (request.getQuestion().length() > MAX_QUESTION_LENGTH) {
+            throw new com.ragsprout.agent.exception.RagException(
+                    "INVALID_QUESTION", "问题过长（最多 " + MAX_QUESTION_LENGTH + " 个字符）");
+        }
         RagResponse response = ragPipeline.execute(
-                request.getQuestion(), request.getSessionId());
+                request.getQuestion(), request.getSessionId(),
+                Boolean.TRUE.equals(request.getThinking()),
+                Boolean.TRUE.equals(request.getSearch()),
+                request.getDocIds(),
+                Boolean.TRUE.equals(request.getReplaceLastTurn()),
+                request.getAttachments());
         return ResponseEntity.ok(response);
     }
 
@@ -47,6 +58,16 @@ public class RagController {
         private String question;
         @Parameter(description = "Session ID for multi-turn conversation", example = "session-abc123")
         private String sessionId;
+        @Parameter(description = "Enable thinking mode (same semantics as /api/rag/stream)")
+        private Boolean thinking;
+        @Parameter(description = "Enable web search/fetch tools (same semantics as /api/rag/stream)")
+        private Boolean search;
+        @Parameter(description = "Attached document ids scoping knowledge retrieval")
+        private java.util.List<String> docIds;
+        @Parameter(description = "Replace the most recent persisted turn")
+        private Boolean replaceLastTurn;
+        @Parameter(description = "Attachment metadata persisted with the user message")
+        private java.util.List<java.util.Map<String, Object>> attachments;
     }
 
     @Data

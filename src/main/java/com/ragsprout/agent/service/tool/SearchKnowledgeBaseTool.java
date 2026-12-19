@@ -25,6 +25,11 @@ public class SearchKnowledgeBaseTool implements ToolHandler {
     }
 
     @Override
+    public boolean legacyOnly() {
+        return true;
+    }
+
+    @Override
     public ToolDefinition getDefinition() {
         JsonObject parameters = new JsonObject();
         parameters.addProperty("type", "object");

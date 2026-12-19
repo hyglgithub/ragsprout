@@ -13,6 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
@@ -38,7 +39,8 @@ class RagControllerTest {
         mockResponse.setAnswer("Test answer");
         mockResponse.setCitations(List.of());
 
-        when(ragPipeline.execute(anyString(), any())).thenReturn(mockResponse);
+        when(ragPipeline.execute(anyString(), any(), anyBoolean(), anyBoolean(), any(), anyBoolean(),
+                any())).thenReturn(mockResponse);
 
         mockMvc.perform(post("/api/rag/query")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -62,7 +64,7 @@ class RagControllerTest {
                 .andExpect(jsonPath("$.errorCode").value("INVALID_QUESTION"));
 
         org.mockito.Mockito.verify(ragPipeline, org.mockito.Mockito.never())
-                .execute(anyString(), any());
+                .execute(anyString(), any(), anyBoolean(), anyBoolean(), any(), anyBoolean(), any());
     }
 
     @Test
@@ -72,7 +74,8 @@ class RagControllerTest {
         mockResponse.setSessionId("session-1");
         mockResponse.setCitations(List.of());
 
-        when(ragPipeline.execute(anyString(), any())).thenReturn(mockResponse);
+        when(ragPipeline.execute(anyString(), any(), anyBoolean(), anyBoolean(), any(), anyBoolean(),
+                any())).thenReturn(mockResponse);
 
         mockMvc.perform(post("/api/rag/query")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -81,4 +84,30 @@ class RagControllerTest {
                 .andExpect(jsonPath("$.answer").value("Test answer"))
                 .andExpect(jsonPath("$.sessionId").value("session-1"));
     }
+
+    @Test
+    void testQueryForwardsAgentOptionsAndReturnsStepsWebSources() throws Exception {
+        RagResponse mockResponse = new RagResponse();
+        mockResponse.setAnswer("Agent answer");
+        mockResponse.setIntent("agent");
+        mockResponse.setSteps(List.of(new com.ragsprout.agent.model.AgentStep(
+                0, "call_1", "search_knowledge", "退货", Map.of("query", "退货"),
+                "success", "命中 1 条切片", 1, List.of("退货制度.md"), null, null, 12L, "思考")));
+        mockResponse.setWebSources(List.of(new com.ragsprout.agent.model.WebSource(
+                "网页", "https://example.com", "Example", null, "摘要", null)));
+
+        when(ragPipeline.execute(eq("q"), eq("s1"), eq(true), eq(true), eq(List.of("d1")),
+                eq(true), any())).thenReturn(mockResponse);
+
+        mockMvc.perform(post("/api/rag/query")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"q\",\"sessionId\":\"s1\",\"thinking\":true,"
+                                + "\"search\":true,\"docIds\":[\"d1\"],\"replaceLastTurn\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.intent").value("agent"))
+                .andExpect(jsonPath("$.steps[0].tool").value("search_knowledge"))
+                .andExpect(jsonPath("$.steps[0].hitSources[0]").value("退货制度.md"))
+                .andExpect(jsonPath("$.webSources[0].url").value("https://example.com"));
+    }
+
 }

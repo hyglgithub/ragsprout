@@ -197,6 +197,11 @@ public class DocumentController {
             }
             int sortOrder = knowledgeService.nextTopSortOrder(targetFolderId);
             documentRepository.save(docId, effectiveName, source, chunkCount, fileHash, filePath, targetFolderId, sortOrder);
+            try {
+                documentRepository.updateFileSize(docId, file.getSize());
+            } catch (Exception ignored) {
+                // 文件大小仅用于展示，失败不影响上传
+            }
 
             log.info("Document uploaded: {} ({} chunks, indexed={})", effectiveName, chunkCount, indexed);
 
@@ -384,6 +389,34 @@ public class DocumentController {
         }
     }
 
+    @PostMapping("/batch-delete")
+    @Operation(summary = "Delete multiple documents and their chunks")
+    public ResponseEntity<Map<String, Object>> batchDelete(@RequestBody Map<String, Object> body) {
+        return ResponseEntity.ok(knowledgeService.batchDeleteDocuments(parseDocIds(body.get("docIds"))));
+    }
+
+    @PostMapping("/batch-move")
+    @Operation(summary = "Move multiple documents to a folder")
+    public ResponseEntity<Map<String, Object>> batchMove(@RequestBody Map<String, Object> body) {
+        Object folderRaw = body.get("folderId");
+        String folderId = folderRaw == null || String.valueOf(folderRaw).isBlank()
+                ? null : String.valueOf(folderRaw);
+        return ResponseEntity.ok(knowledgeService.batchMoveDocuments(parseDocIds(body.get("docIds")), folderId));
+    }
+
+    private static List<String> parseDocIds(Object raw) {
+        if (!(raw instanceof List<?> list)) {
+            return List.of();
+        }
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        for (Object item : list) {
+            if (item != null && !String.valueOf(item).isBlank()) {
+                ids.add(String.valueOf(item));
+            }
+        }
+        return new ArrayList<>(ids);
+    }
+
     @PatchMapping("/{docId}")
     @Operation(summary = "Rename a document")
     public ResponseEntity<Map<String, Object>> renameDocument(
@@ -399,7 +432,7 @@ public class DocumentController {
             @PathVariable String docId,
             @RequestBody Map<String, Object> body) {
         Object folder = body.get("folderId");
-        String folderId = folder == null ? null : folder.toString();
+        String folderId = folder == null || folder.toString().isBlank() ? null : folder.toString();
         int position = body.get("position") instanceof Number n ? n.intValue() : 0;
         return ResponseEntity.ok(knowledgeService.moveDocument(docId, folderId, position));
     }
@@ -411,7 +444,7 @@ public class DocumentController {
             @RequestBody(required = false) Map<String, Object> body) {
         Map<String, Object> request = body == null ? Map.of() : body;
         Object folder = request.get("folderId");
-        String folderId = folder == null ? null : folder.toString();
+        String folderId = folder == null || folder.toString().isBlank() ? null : folder.toString();
         Integer position = request.get("position") instanceof Number n ? n.intValue() : null;
         return ResponseEntity.ok(knowledgeService.copyDocument(docId, folderId, position));
     }

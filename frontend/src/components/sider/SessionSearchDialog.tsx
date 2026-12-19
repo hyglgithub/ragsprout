@@ -10,11 +10,15 @@ import { errorMessage } from '../../services/api/errors.js'
 import { searchSessionMessages } from '../../services/chat/db.js'
 import { selectSession, useChatStore } from '../../services/chat/store.js'
 import { useSettings } from '../../services/settings.js'
-import { Modal } from '../base/Modal.js'
-import { IconCloseOutline16, IconListOutline16, IconSearchOutline16 } from '../base/icons.js'
+import {
+  IconChatBubble20,
+  IconLoadingOutline16,
+  IconSearchWarningOutline16,
+} from '../base/icons.js'
 import { highlightMatch } from '../base/highlight.js'
+import { SearchModal } from '../search/SearchModal.js'
+import searchStyles from '../search/SearchModal.module.css'
 import { closeKnowledge } from '../knowledge/knowledgeViewState.js'
-import dialogStyles from '../knowledge/SearchDialog.module.css'
 import { closeMobileSider } from './mobileSiderState.js'
 import { closeSessionSearch, useSessionSearch } from './sessionSearchState.js'
 
@@ -59,7 +63,7 @@ const SessionSearchDialogContent = () => {
   const locale = useSettings((state) => state.locale)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SessionHit[] | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -153,80 +157,64 @@ const SessionSearchDialogContent = () => {
   }
 
   return (
-    <Modal
-      title={t('sessionSearchTitle')}
-      className={dialogStyles.dialog}
-      closable
+    <SearchModal
+      placeholder={t('sessionSearchPlaceholder')}
+      query={query}
+      onQueryChange={setQuery}
       onClose={closeSessionSearch}
+      inputRef={inputRef}
+      onKeyDown={handleKeyDown}
+      showBody={query.trim().length > 0}
     >
-      <div className={dialogStyles.searchBar} onKeyDown={handleKeyDown}>
-        <IconSearchOutline16 />
-        <input
-          ref={inputRef}
-          className={dialogStyles.searchInput}
-          type="search"
-          value={query}
-          placeholder={t('sessionSearchPlaceholder')}
-          autoComplete="off"
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        {query ? (
-          <button
-            type="button"
-            className={dialogStyles.searchClear}
-            aria-label={t('close')}
-            onClick={() => {
-              setQuery('')
-              inputRef.current?.focus()
-            }}
-          >
-            <IconCloseOutline16 />
-          </button>
-        ) : null}
-      </div>
-      <div className={dialogStyles.results} role="listbox">
-        {!query.trim() ? (
-          <div className={dialogStyles.placeholder}>{t('sessionSearchHint')}</div>
-        ) : loading && results === null ? (
-          <div className={dialogStyles.placeholder}>{t('loading')}</div>
-        ) : results && results.length > 0 ? (
-          results.map((item, index) => (
+      {results && results.length > 0 ? (
+        <div className={searchStyles.scroll}>
+          {results.map((item, index) => (
             <button
               key={item.sessionId}
               type="button"
               role="option"
               aria-selected={index === activeIndex}
-              className={clsx(
-                dialogStyles.result,
-                index === activeIndex && dialogStyles.resultActive
-              )}
+              className={clsx(searchStyles.row, index === activeIndex && searchStyles.rowActive)}
               onMouseEnter={() => setActiveIndex(index)}
               onClick={() => choose(item)}
             >
-              <span className={dialogStyles.resultIcon}>
-                <IconListOutline16 />
+              <span className={searchStyles.rowIcon}>
+                <IconChatBubble20 />
               </span>
-              <span className={dialogStyles.resultBody}>
-                <span className={dialogStyles.resultName}>
-                  <span className={dialogStyles.resultTitleText}>
-                    {highlightMatch(item.title, query, dialogStyles.mark)}
+              <span className={searchStyles.rowBody}>
+                <span className={searchStyles.rowLine}>
+                  <span className={searchStyles.rowTitle}>
+                    {highlightMatch(item.title, query, searchStyles.markTitle)}
                   </span>
-                  {item.meta ? <span className={dialogStyles.resultMeta}>{item.meta}</span> : null}
+                  {item.meta ? <span className={searchStyles.rowMeta}>{item.meta}</span> : null}
                 </span>
                 {item.snippet ? (
-                  <span className={dialogStyles.resultSnippet}>
-                    {highlightMatch(item.snippet, query, dialogStyles.mark)}
+                  <span className={searchStyles.rowSnippet}>
+                    {highlightMatch(item.snippet, query, searchStyles.markSnippet)}
                   </span>
                 ) : null}
               </span>
             </button>
-          ))
-        ) : error ? (
-          <div className={dialogStyles.error}>{error}</div>
-        ) : results ? (
-          <div className={dialogStyles.placeholder}>{t('sessionSearchNoResult')}</div>
-        ) : null}
-      </div>
-    </Modal>
+          ))}
+        </div>
+      ) : error ? (
+        <div className={clsx(searchStyles.empty, searchStyles.emptyError)}>
+          <span>{error}</span>
+        </div>
+      ) : results ? (
+        <div className={searchStyles.empty}>
+          <span className={searchStyles.emptyIcon}>
+            <IconSearchWarningOutline16 />
+          </span>
+          <span>{t('sessionSearchNoResult')}</span>
+        </div>
+      ) : (
+        <div className={searchStyles.empty}>
+          <span className={searchStyles.spinner}>
+            <IconLoadingOutline16 />
+          </span>
+        </div>
+      )}
+    </SearchModal>
   )
 }

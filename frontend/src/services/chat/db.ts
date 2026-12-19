@@ -90,12 +90,37 @@ type BackendSessionRow = {
   lastTime?: string | null
   createdAt?: string | null
   messageCount?: number
+  pinned?: boolean | number | null
+  pinnedAt?: string | null
 }
 
 type BackendCitation = {
   source?: string
   sourceUrl?: string
   chunkContent?: string
+}
+
+type BackendAgentStep = {
+  stepIndex?: number
+  toolCallId?: string
+  tool?: string
+  argsSummary?: string | null
+  args?: Record<string, unknown> | null
+  status?: string | null
+  summary?: string | null
+  hits?: number | null
+  hitSources?: string[] | null
+  results?: Array<{
+    title?: string
+    url?: string
+    siteName?: string | null
+    date?: string | null
+    snippet?: string | null
+    siteIcon?: string | null
+  }> | null
+  error?: string | null
+  durationMs?: number | null
+  reasoning?: string | null
 }
 
 type BackendMessageRow = {
@@ -106,6 +131,8 @@ type BackendMessageRow = {
   thinking?: string | null
   thinkingSeconds?: number | null
   searchResults?: BackendSearchHit[] | null
+  agentSteps?: BackendAgentStep[] | null
+  interrupted?: boolean | number | null
   attachments?: unknown[] | null
 }
 
@@ -134,6 +161,8 @@ export const loadSessionSummaries = async (): Promise<SessionSummary[]> => {
       title: row.title ?? '',
       createdAt: parseTime(row.createdAt ?? row.lastTime),
       updatedAt: parseTime(row.lastTime ?? row.createdAt),
+      ...(row.pinned === true || row.pinned === 1 ? { pinned: true } : {}),
+      ...(row.pinnedAt ? { pinnedAt: parseTime(row.pinnedAt) } : {}),
     })
   )
   for (const summary of summaries) {
@@ -186,6 +215,49 @@ export const loadSession = async (id: string): Promise<Session | undefined> => {
       }
     }
     const blocks: ReplyBlock[] = []
+    // agent 执行步骤：刷新后恢复执行过程与网页来源
+    const rawSteps = Array.isArray(row.agentSteps) ? row.agentSteps : []
+    for (const step of rawSteps) {
+      if (!step || typeof step.tool !== 'string') {
+        continue
+      }
+      const rawStatus = step.status
+      const status = rawStatus === 'running' ? 'error' : rawStatus === 'error' ? 'error' : 'success'
+      blocks.push({
+        type: 'agent_step',
+        stepIndex: typeof step.stepIndex === 'number' ? step.stepIndex : 0,
+        toolCallId: typeof step.toolCallId === 'string' ? step.toolCallId : '',
+        tool: step.tool,
+        argsSummary: step.argsSummary ?? null,
+        args: step.args ?? null,
+        status,
+        summary: step.summary ?? null,
+        hits: typeof step.hits === 'number' ? step.hits : null,
+        hitSources: Array.isArray(step.hitSources)
+          ? step.hitSources.filter((name): name is string => typeof name === 'string')
+          : null,
+        results: Array.isArray(step.results)
+          ? step.results.flatMap((item) => {
+              if (!item || typeof item.url !== 'string' || !item.url) {
+                return []
+              }
+              return [
+                {
+                  title: typeof item.title === 'string' ? item.title : item.url,
+                  url: item.url,
+                  siteName: item.siteName ?? null,
+                  date: item.date ?? null,
+                  snippet: item.snippet ?? null,
+                  siteIcon: item.siteIcon ?? null,
+                },
+              ]
+            })
+          : null,
+        error: step.error ?? null,
+        durationMs: typeof step.durationMs === 'number' ? step.durationMs : null,
+        reasoning: step.reasoning ?? null,
+      })
+    }
     // 智能搜索命中的文档：还原为搜索工具块，刷新后仍显示来源汇总与来源卡片
     const searchHits = row.searchResults ?? []
     if (searchHits.length > 0) {
@@ -225,13 +297,20 @@ export const loadSession = async (id: string): Promise<Session | undefined> => {
       text: row.content ?? '',
       citations: mapCitations(row.citations),
     })
+    // 流中断且尚无正文时后端仍会保存已完成步骤/思考；无正文的历史轮按“已停止”展示，
+    // 避免执行过程面板被当作正常完成。
+    const interrupted =
+      row.interrupted === true ||
+      (typeof row.interrupted === 'number' && row.interrupted !== 0) ||
+      ((row.content ?? '').trim() === '' &&
+        (rawSteps.length > 0 || (row.thinking ?? '').trim() !== ''))
     return {
       id: `${id}-${index}`,
       role: 'assistant',
       createdAt,
       model: null,
       prefix: false,
-      status: 'done',
+      status: interrupted ? 'stopped' : 'done',
       blocks,
     }
   })
@@ -272,6 +351,14 @@ export const renameSession = async (id: string, title: string): Promise<void> =>
   await apiFetch<unknown>(`/api/rag/sessions/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: JSON.stringify({ title }),
+  })
+}
+
+/** 批量置顶或取消置顶会话 */
+export const setSessionsPinned = async (sessionIds: string[], pinned: boolean): Promise<void> => {
+  await apiFetch<unknown>('/api/rag/sessions/batch-pin', {
+    method: 'POST',
+    body: JSON.stringify({ sessionIds, pinned }),
   })
 }
 

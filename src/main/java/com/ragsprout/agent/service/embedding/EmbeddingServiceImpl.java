@@ -9,6 +9,10 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 @Slf4j
 @Service
@@ -44,23 +48,52 @@ public class EmbeddingServiceImpl implements EmbeddingService {
         int batchSize = config.getEmbeddingBatchSize() > 0
                 ? config.getEmbeddingBatchSize() : DEFAULT_BATCH_SIZE;
         try {
-            List<double[]> embeddings = new ArrayList<>(texts.size());
+            List<List<String>> batches = new ArrayList<>();
             for (int i = 0; i < texts.size(); i += batchSize) {
-                List<String> batch = texts.subList(i, Math.min(i + batchSize, texts.size()));
-                List<double[]> vectors = client.embed(batch);
-                if (vectors == null || vectors.size() != batch.size()) {
-                    throw new RagException.EmbeddingException(
-                            "Embedding API returned " + (vectors == null ? 0 : vectors.size())
-                                    + " vectors for " + batch.size() + " inputs");
+                batches.add(texts.subList(i, Math.min(i + batchSize, texts.size())));
+            }
+            List<double[]> embeddings = new ArrayList<>(texts.size());
+            if (batches.size() == 1) {
+                embeddings.addAll(embedOneBatch(batches.get(0)));
+            } else {
+                // 批次间有界并行（全局限 4 并发），大文档向量化耗时显著降低
+                List<Future<List<double[]>>> futures = new ArrayList<>(batches.size());
+                for (List<String> batch : batches) {
+                    futures.add(EMBED_POOL.submit(() -> embedOneBatch(batch)));
                 }
-                embeddings.addAll(vectors);
+                for (Future<List<double[]>> future : futures) {
+                    embeddings.addAll(future.get());
+                }
             }
             return embeddings;
         } catch (RagException e) {
             throw e;
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RagException re) {
+                throw re;
+            }
+            log.error("Failed to embed batch", cause);
+            throw new RagException.EmbeddingException("Batch embedding failed", cause);
         } catch (Exception e) {
             log.error("Failed to embed batch", e);
             throw new RagException.EmbeddingException("Batch embedding failed", e);
         }
+    }
+
+    private static final ExecutorService EMBED_POOL = Executors.newFixedThreadPool(4, r -> {
+        Thread thread = new Thread(r, "embed-batch");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private List<double[]> embedOneBatch(List<String> batch) {
+        List<double[]> vectors = client.embed(batch);
+        if (vectors == null || vectors.size() != batch.size()) {
+            throw new RagException.EmbeddingException(
+                    "Embedding API returned " + (vectors == null ? 0 : vectors.size())
+                            + " vectors for " + batch.size() + " inputs");
+        }
+        return vectors;
     }
 }

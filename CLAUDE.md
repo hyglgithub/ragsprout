@@ -26,6 +26,15 @@ mvn spring-boot:run -Dspring-boot.run.profiles=dev
 
 Integration tests (`RagIntegrationTest`, `EndToEndTest`, `TestDataInitializer`, `ProductionFeaturesTest`, `RagSproutApplicationTests`) run under the `test` profile (`src/test/resources/application-test.yml`): isolated SQLite file `target/ragsprout-test.db`, storage under `target/test-data/`, Milvus collection `customer_service_chunks_test` and a test auth token path — they never touch the live database/collection. Live LLM tests need `SILICONFLOW_API_KEY` (RagIntegrationTest skips via `assumeTrue` when unset); `TestDataInitializer` deletes its own `faq-001` rows.
 
+Agent eval (`AgentEvalTest`, manifest `eval/agent/manifest.json`, 5 fixed docs + 10 multi-hop/compare/aggregate/cross-source + knowledge/business tool-combo questions) is gated behind `-Deval.agent=true` and runs against isolated SQLite `target/kb-agent-eval.db` / Milvus collection `kb_eval_agent`:
+
+```bash
+set -a; source .env; set +a
+mvn -q -o -Dtest=AgentEvalTest -Deval.agent=true test
+```
+
+It asserts per-question tool-call counts (multi-hop/compare/cross-source ≥2), answer phrase hits, citation→document mapping, expected tools, and writes `eval/reports/agent.{json,md}` including latency and token usage.
+
 ## Required Environment
 
 - **Java 17**
@@ -35,39 +44,50 @@ Integration tests (`RagIntegrationTest`, `EndToEndTest`, `TestDataInitializer`, 
 
 ## Architecture
 
-Agentic RAG platform built on Spring Boot 3.2.5. Answers questions by retrieving relevant document chunks from Milvus and generating answers via SiliconFlow-hosted Qwen models.
+Agentic RAG platform built on Spring Boot 3.2.5. Answers questions through a unified multi-step agent loop (tool calling) that retrieves knowledge-base chunks from Milvus, optionally searches the web via DeepSeek Search/Fetch APIs, and generates answers via SiliconFlow-hosted models.
 
 Base package: `com.ragsprout.agent`. Runs on port 8080. Uses Lombok (`@Data`, `@RequiredArgsConstructor`, `@Slf4j`) throughout — no manual getters/setters/constructors. JSON serialization via Gson (not Jackson).
 
-### Core Pipeline (`RagPipeline.execute()`)
+### Core Pipeline
 
-1. **Session memory** — load conversation history (sliding window)
-2. **Intent classification** — `IntentClassifier` routes to one of four paths (see below)
-3. **Knowledge path**: Query rewrite → Embed → Hybrid search (dense + BM25 sparse, RRF fusion) → Rerank → Generate with function calling → Save to memory
-4. **Tool path**: Skip RAG, call `functionCallService.chatWithTools()` directly
-5. **Chitchat path**: Use LLM reply from classification call (no second LLM call); rule-based fast-path for short greetings
-6. **Clarification path**: Use LLM reply from classification call; saved to session memory and SQLite like other turns
+**Default path (`agent.enabled=true`): `RagPipeline` delegates to `AgentService`.**
 
-Intent classification uses a hybrid approach: rule-based chitchat keywords (short queries <=6 chars) + LLM fallback via `SiliconFlowClient`. The classifier prompt also generates reply content for chitchat/clarification intents in the same API call. History injected into prompts is bounded by `TextUtil.formatHistory()` (message truncation + oldest-first dropping).
+1. **Session memory** — load conversation history (sliding window) + persisted summary
+2. **Short-greeting fast path** — rule-based (`IntentClassifier.isGreetingFastPath`, ≤6 chars) only when no `docIds` and `search=false`; otherwise always enter the agent loop
+3. **Agent loop** (`AgentService`): each round streams an LLM request with tools; `SiliconFlowClient.streamChatWithTools()` accumulates `delta.tool_calls` fragments and streams content/reasoning. Rounds with tool calls execute all calls in parallel (read-only), emit `step` events (`running` → `success`/`error`), feed truncated results back as `role=tool` messages; rounds without tool calls stream the final answer (`token` events). After `agent.max-steps` tool rounds, a forced no-tools call produces the final answer.
+   - Tools: `search_knowledge` (raw hybrid-search chunks with `refIndex`, no nested LLM), `list_documents`, `read_document` (chunk_order paging), `get_chunk_context`, `getOrderStatus`, `getUserAnnualLeave`; plus request-gated `web_search` (DeepSeek `/tools/search`) and `fetch_url` (DeepSeek `/tools/fetch`) only when the request field `search=true` (the frontend "联网搜索" toggle). With `search=false` these tools are absent from definitions and rejected again at execution time (per-request `ToolContext`, no global state).
+   - Results are truncated to `agent.tool-result-max-chars` (2000) each and an oldest-first cumulative `agent.context-budget-chars` (30000) budget.
+   - `SourceRegistry` is a per-request global citation registry: knowledge hits across all steps are deduped by document/chunk and numbered `[refIndex]`; final answer citations reuse the existing normalization logic (`CitationService`). Web/business results do not take `[n]` numbers.
+   - SSE `onTimeout/onError/onCompletion`/send failures flip a per-request cancel flag checked before every LLM round and tool execution; interrupted streams persist the partial answer + completed steps (running steps normalized to `error`).
+   - Intermediate-round reasoning attaches to the first step of that round (folded in UI); only the final round's reasoning is emitted as `thinking` events.
+4. **Persistence**: `messages.agent_steps` stores step JSON (tool, args summary, status, duration, hits, top hit source names `hitSources`, web sources, reasoning — not full tool text); merged knowledge hits reuse `messages.search_results`; interrupted turns set `messages.interrupted=1` so refresh restores the interrupted state. Cross-turn session memory/summary keeps only user question + final answer + thinking; intermediate tool messages are never persisted into history. `replaceLastTurn` deletes the previous turn including steps.
 
-Streaming requests with `docIds` (chat attachments) skip intent routing and run the knowledge path with hybrid search filtered to `doc_id in [...]`; if the attached documents yield no hits the pipeline falls back to global hybrid search.
+**Legacy path (`agent.enabled=false`)** is preserved for rollback/A-B: `IntentClassifier` routes knowledge/tool/chitchat/clarification; knowledge runs query rewrite → embed → hybrid search → rerank → `FunctionCallService.chatWithTools()`; tool path calls `chatWithTools()` directly; chitchat/clarification use the classifier reply (`IntentClassifier` hybrid rules + LLM). Attachments (`docIds`) skip intent routing and scope retrieval to `doc_id in [...]` with global fallback. History in prompts is bounded by `TextUtil.formatHistory()`.
 
 ### Key Service Boundaries
 
 - **`SiliconFlowClient`** — sole gateway to all SiliconFlow APIs (embed, chat, stream, rerank, tool calling, audio transcription, image vision). All external HTTP calls go through here via OkHttp. All non-stream calls go through `executeWithRetry()`: 408/429/5xx and network errors are retried 3 times with configurable backoff; other 4xx fail fast (`RagException.retryable`). Streaming calls retry transient failures only while no token/thinking has been emitted. Stream requests use `stream_options.include_usage` so the final chunk reports prompt/completion tokens. `vision()` posts OpenAI-compatible multimodal `content` (`image_url` data URL + text prompt) to `/chat/completions`.
 - **`MilvusClientWrapper`** — sole gateway to Milvus. Auto-creates collection with HNSW (dense) + SPARSE_INVERTED_INDEX (BM25) indexes on startup. Provides both `search()` (dense vector) and `bm25Search()` (sparse BM25 via Milvus built-in function), each with an optional filter expression. All reads use `ConsistencyLevel.STRONG`; writes do not call `flush()` (manual flush triggered Milvus's flush rate limiter and slowed uploads/deletes). `deleteByDocId`/`queryByDocId` validate doc ids against `[A-Za-z0-9_-]{1,64}` before building `doc_id == "..."` filters (rejects other ids with `INVALID_DOC_ID`); `queryByPrimaryKey` throws `CHUNK_NOT_FOUND` (404) for missing chunks.
 - **`SessionMemoryService`** — sessions and messages persisted in SQLite (`data/ragsprout.db`, tables: `sessions`, `messages`, `documents`). `SummaryMemoryService` hydrates recent messages + the persisted summary from SQLite on cache miss, compresses older messages asynchronously (single daemon thread, per-session guard) when estimated tokens exceed `memory.tokenThreshold`, and persists the summary to `sessions.summary`. Deleting a session clears both SQLite rows (messages explicitly deleted) and the in-memory cache.
-- **`FunctionCallService`** — 2-round tool calling: send tool definitions → execute returned calls → send results back to LLM.
+- **`FunctionCallService`** — legacy 2-round tool calling used only when `agent.enabled=false`.
+- **`AgentService`** — unified agent loop (streaming tool calling, parallel tool execution, gating, truncation/budget, cancellation, step events, global citation registry, persistence). Exposed via `RagPipeline` dispatch for both `/api/rag/stream` and `/api/rag/query` (sync response includes `steps` and `webSources`).
+- **`DeepSeekWebClient`** — sole gateway to DeepSeek Search/Fetch APIs (`POST {baseUrl}/tools/search` and `/tools/fetch`), using `DEEPSEEK_API_KEY` (default empty via `${DEEPSEEK_API_KEY:}`); retries 408/429/5xx/network up to `agent.web-search.max-retries`, maps 402→"联网搜索额度不足", never logs the key. Web tools are only reachable with request `search=true`.
+- **`ToolContext` / `SourceRegistry`** — per-request execution context (original question, attachment `docIds`, web-enabled flag, citation registry) so concurrent requests are isolated.
 
 ### Tool Calling Pattern
 
-Tools implement `ToolHandler` interface (`getDefinition()` + `execute()`), registered via `ToolRegistry` via `@PostConstruct`. Three tools registered: `SearchKnowledgeBaseTool` (calls `RagPipeline.executeWithoutTools()` to avoid recursion), `GetUserAnnualLeaveTool` (mock HR data), `GetOrderStatusTool` (mock logistics data).
+Tools implement `ToolHandler` (`getDefinition()`, `execute(args)` and optional `execute(args, ToolContext)`), registered via `ToolRegistry` `@PostConstruct`. Flags: `agentOnly()` (excluded from legacy FunctionCallService), `legacyOnly()` (excluded from agent; used by the old `SearchKnowledgeBaseTool` nested-RAG tool), `requiresWebSearch()` (registered/executed only when request `search=true`). `ToolRegistry.getToolDefinitionsForAgent(webEnabled)` / `getAgentHandlers(webEnabled)` enforce definition-level gating; `AgentService` re-checks `requiresWebSearch()` at execution time.
 
-`FunctionCallService.chatWithTools()` checks `!config.isEnabled()` — when `enabled` is `false`, tool calling is skipped (falls back to plain chat). With the default `tool.enabled: true`, tool calling is active.
+Registered tools: `search_knowledge`, `list_documents`, `read_document`, `get_chunk_context`, `web_search`, `fetch_url`, `getOrderStatus`, `getUserAnnualLeave` (+ legacy-only `searchKnowledgeBase`). `FunctionCallService.chatWithTools()` checks `!config.isEnabled()` — legacy tool calling is skipped when `tool.enabled=false`.
 
 ### Document Parsing & Chunking
 
-`DocumentServiceImpl.parseDocument()` dispatches before Tika: `StructuredDocumentParser` (by extension) → image recognition → Tika `AutoDetectParser` (10MB handler).
+`DocumentServiceImpl.parseDocument()` dispatches before Tika: `StructuredDocumentParser` (by extension) → `PdfDocumentParser` (by extension/magic bytes) → image recognition → Tika `AutoDetectParser` (10MB handler).
+
+- **PDF** (`PdfDocumentParser`, PDFBox): extracts the text layer per page; pages with no/too-short/garbled text (e.g. broken font encoding) are rendered at 200 DPI and sent to `OcrService`; output is `text/plain`. Failure messages are explicit for encrypted/corrupt/empty PDFs.
+- **OCR** (`OcrService` + `LocalOcrEngine`): local-first via Windows built-in `Windows.Media.Ocr` (PowerShell helper `src/main/resources/ocr/win-ocr.ps1`, batch with per-file error handling, image preprocessing: luminance grayscale + contrast stretch + upscale). Pages with < `ocr.min-page-chars` or meaningful chars below `ocr.sparse-vision-threshold` (default 30) fall back to SiliconFlow vision in a bounded 3-thread pool, capped at `ocr.max-vision-pages` (default 20) per document; sparse landscape pages (e.g. certificates/awards with ≤24 text lines and <500 meaningful chars, where Windows OCR misses large stylized glyphs) are also routed to vision fallback. `cleanOcrText` normalizes fullwidth alnum, CJK spacing, misread dashes/dots, dates and thousand separators. Parse metadata records `ocrPages` and `visionOcrPages`.
+- **PPTX/PPTM/POTX/PPSX** (`StructuredDocumentParser`): POI `XMLSlideShow` → `# deckTitle` + `## slideTitle`, bullet hierarchy, tables, speaker notes (`> 备注：`), embedded picture OCR via `OcrService.recognizeEmbedded` (budget min(2, default)).
+- **URL import** (`UrlImportService` + `UrlImportController`): `POST /api/documents/import-url` fetches one article URL with OkHttp (manual redirect validation, SSRF blocking of private/loopback/link-local/CGNAT hosts unless `url-import.allow-private-hosts=true`, size cap, charset detection UTF-8/GB18030), extracts the main content with Jsoup (WeChat `#js_content` selectors / readability scoring + noise removal), converts DOM to Markdown, saves it as a `.md` document with `import_url`/`import_time` and duplicate-by-URL/content idempotency.
 
 - **Spreadsheets** (`xlsx`, `xlsm`, `xltx`, `xltm`, `xls`) — POI `WorkbookFactory` with `DataFormatter` + `FormulaEvaluator`; every non-empty sheet becomes a `## <sheet>` Markdown pipe table. The first row is detected as header heuristically, otherwise columns are named `列N` and the first row stays as data; duplicate/blank headers get cleaned. Caps: 2000 non-empty rows per sheet, 100 columns, ~600k chars total, with a truncation note. First non-default sheet name is stored as `suggestedTitle`.
 - **CSV/TSV** — RFC 4180-style parser (quoted cells, escaped quotes, embedded newlines), delimiter sniffing (`,`, `\t`, `;`), UTF-8/UTF-16 BOM + strict UTF-8 → GB18030 fallback; output is a `# <fileName>` + Markdown table. Single-column files fall back to plain text.
@@ -81,6 +101,13 @@ Tools implement `ToolHandler` interface (`getDefinition()` + `execute()`), regis
 - **All other types**: `TextUtil.recursiveChunk()` — recursive character splitting with separators (`\n\n`, `\n`, `。`, `.`, `!`, `?`).
 
 **Auto-title** — `DocumentTitleService.resolveName()` renames the document display name (SQLite `name`, Milvus `source`, structured top heading or `图片文件：` prefix in chunk content) when the uploaded filename base is a generic default (`IMG_*`, `微信图片_*`, `Screenshot ...`, `新建 Microsoft Word 文档`, `未命名`, `Sheet1`, timestamp/hash names, etc.) and there is a valid title: `suggestedTitle` from parser/image recognition, or the first Markdown heading. This applies on upload and on reindex (failure-recovery path: previously unindexed generic-name docs are renamed once parsing succeeds). Upload/reindex responses then include `originalName` and `autoRenamed: true`; sanitization strips filesystem-invalid characters and bounds the name to 60 chars / 250 UTF-8 bytes. Stored file names stay `docId + ext`.
+
+### Async Processing & Reliability
+
+- `AsyncDocumentService` + `AsyncDocumentController` + `AsyncUploadConfig` (`async-upload.*`: workers=3, queueCapacity=100, timeoutMinutes=10, watchdogIntervalSeconds=30). Upload/reindex acceptance sets `process_status=processing`, `process_stage=queued`, `process_progress=0`; the worker parses→chunks→embeds (batch-parallel in `EmbeddingServiceImpl`, global 4-thread pool)→inserts Milvus→saves `chunk_order`→atomically flips to `indexed` with `markIndexedIfProcessing` (conditional update prevents overwriting timeout/delete). Failures roll back new chunks (and restore old chunks on failed reindex), keep the original file for retry, and record a sanitized reason.
+- SQLite `documents` adds `process_status`, `process_stage`, `process_progress`, `process_error`, `process_started_at`, `process_finished_at`, `file_size`. On startup `SQLiteConfig.recoverInterruptedProcessing` marks leftover `processing` rows `failed/interrupted` so they can be retried; a watchdog recycles tasks older than `timeoutMinutes` to `failed/timeout`.
+- Metrics via Micrometer: `kb.async.tasks{result=success|failed|timeout|rejected}`, gauges `kb.async.queue.depth`, `kb.async.active.workers`, `kb.async.workers`; async logs prefix `[async-<docId>]` with stage/progress/elapsed/failure reason.
+- Validation: blank question → 400 `INVALID_QUESTION`; >2000 chars → `INVALID_QUESTION` on both `/api/rag/query` and `/api/rag/stream`.
 
 ### Exception Model
 
@@ -99,8 +126,8 @@ Tools implement `ToolHandler` interface (`getDefinition()` + `execute()`), regis
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/rag/query` | Synchronous RAG query (accepts `sessionId`) |
-| POST | `/api/rag/stream` | SSE streaming RAG query; body `{question, sessionId, thinking, search, docIds, replaceLastTurn, attachments}`; blank question returns 400 `INVALID_QUESTION` |
+| POST | `/api/rag/query` | Synchronous RAG query (accepts `sessionId` plus the same optional `thinking`, `search`, `docIds`, `replaceLastTurn`, `attachments` fields as streaming); in agent mode returns `answer`, `citations`, `usage`, `intent: "agent"`, `steps`, `webSources` |
+| POST | `/api/rag/stream` | SSE streaming RAG query; body `{question, sessionId, thinking, search, docIds, replaceLastTurn, attachments}` (`search=true` enables web search/fetch); events: `thinking`, `search` (one per successful knowledge-base tool call: `search_knowledge`, `read_document`, `get_chunk_context`), `step` (agent tool call status), `token`, `done` (adds `steps` + `webSources`), `error`; blank question returns 400 `INVALID_QUESTION` |
 | GET | `/api/rag/health` | Health check |
 
 ### Documents (`DocumentController`)
@@ -108,8 +135,16 @@ Tools implement `ToolHandler` interface (`getDefinition()` + `execute()`), regis
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/documents` | List all documents |
-| POST | `/api/documents/upload` | Upload document (multipart; structured parsing / image OCR, chunking + embedding); duplicate content returns 200 with the existing document (`duplicate: true`); generic filenames auto-rename and return `autoRenamed: true` + `originalName` |
-| POST | `/api/documents/{docId}/reindex` | Re-parse stored file, re-chunk, re-embed and replace Milvus chunks (restores old chunks if insert fails) |
+| POST | `/api/documents/upload` | Synchronous upload (multipart; structured parsing / OCR, chunking + embedding); duplicate content returns 200 with the existing document (`duplicate: true`); generic filenames auto-rename and return `autoRenamed: true` + `originalName` |
+| POST | `/api/documents/upload-async` | Upload immediately (stores file + placeholder row, returns `{id,status:"processing",stage,progress}`), parses/chunks/embeds/indexes in a bounded background pool; same duplicate/validation semantics |
+| POST | `/api/documents/{docId}/reindex` | Synchronous re-parse/re-chunk/re-embed, replacing Milvus chunks (restores old chunks on failure) |
+| POST | `/api/documents/{docId}/reindex-async` | Background reindex; rejects with `DOCUMENT_PROCESSING` while a task is running; records `processing/indexed/failed` state, stage, progress and error reason |
+| GET | `/api/documents/{docId}/status` | Document status/metadata (`status`: processing/indexed/unindexed/failed, `stage`, `progress`, `error`, `fileSize`, chunkCount, importUrl/importedAt, startedAt/finishedAt) |
+| POST | `/api/documents/batch-delete` | `{docIds:[...]}` → deletes files, Milvus chunks, chunk_order and SQLite rows; returns `{deleted,failedDocuments,status}` |
+| POST | `/api/documents/batch-move` | `{docIds:[...], folderId}` → appends documents to target folder in order |
+| POST | `/api/documents/batch-reindex` | `{docIds:[...]}` → starts async reindex for each, returns `{started,skipped,status}` |
+| POST | `/api/documents/import-url` | `{url, folderId}` → imports a single article URL as a `.md` document |
+| GET | `/api/documents/search` | Title (SQLite LIKE, wildcard escaped) + content search (BM25 + exact-keyword-filtered dense neighbours, title hits first, snippets for highlight) |
 | GET | `/api/documents/{docId}/download` | Download original file |
 | GET | `/api/documents/{docId}/preview` | Inline preview (PDF) |
 | GET | `/api/documents/{docId}/chunks` | List chunks for a document |
@@ -128,6 +163,7 @@ Upload persists in order file → Milvus → SQLite and rolls back earlier write
 | GET | `/api/rag/sessions/{sessionId}/messages` | Get messages for a session |
 | GET | `/api/rag/sessions/search?q=...` | Search chat history (wildcards escaped, one hit per session) |
 | PUT | `/api/rag/sessions/{sessionId}` | Rename a session |
+| POST | `/api/rag/sessions/batch-pin` | Pin/unpin sessions (`{sessionIds, pinned}`); pinned sessions are returned first by list and grouped at the top of the sidebar |
 | DELETE | `/api/rag/sessions/{sessionId}` | Delete a session (messages + in-memory memory) |
 
 ### Speech (`SpeechController`)
@@ -153,7 +189,7 @@ docker-compose up -d
 
 Auto-created on startup (`MilvusClientWrapper`): fields are `id` (Int64 PK, auto), `chunk_text` (VarChar 8192, analyzer enabled), `text_dense` (FloatVector 4096-dim, HNSW/COSINE), `text_sparse` (SparseFloatVector, SPARSE_INVERTED_INDEX/BM25 via built-in `bm25_fn` function), `doc_id` (VarChar 64), `source` (VarChar 256), `source_url` (VarChar 512).
 
-SQLite (`schema.sql`, migrated on startup by `SQLiteConfig`): `sessions` (with `summary`), `messages` (with `citations`, `thinking`, `thinking_seconds`, `search_results`, `attachments`), `documents`, `knowledge_folders`, and `chunk_order(doc_id, milvus_id, position)` which preserves chunk display order when an edit assigns a new Milvus primary key. `ChunkOrderBackfill` backfills missing `chunk_order` rows from Milvus on startup, and `updateChunk` snapshots the pre-upsert id order for legacy documents. Document/folder names are limited to both character length limits and 250 UTF-8 bytes (Milvus `source` is VarChar(256) bytes); Milvus `source` writes are byte-truncated with `TextUtil.truncateUtf8`.
+SQLite (`schema.sql`, migrated on startup by `SQLiteConfig`): `sessions` (with `summary`), `messages` (with `citations`, `thinking`, `thinking_seconds`, `search_results`, `attachments`, `agent_steps`, `interrupted`), `documents`, `knowledge_folders`, and `chunk_order(doc_id, milvus_id, position)` which preserves chunk display order when an edit assigns a new Milvus primary key. `/api/rag/sessions/{id}/messages` returns `agentSteps` for assistant messages so the frontend restores the execution-steps panel and web sources after refresh. `ChunkOrderBackfill` backfills missing `chunk_order` rows from Milvus on startup, and `updateChunk` snapshots the pre-upsert id order for legacy documents. Document/folder names are limited to both character length limits and 250 UTF-8 bytes (Milvus `source` is VarChar(256) bytes); Milvus `source` writes are byte-truncated with `TextUtil.truncateUtf8`.
 
 ### Hybrid Search Pipeline
 
@@ -238,7 +274,7 @@ frontend/src/
 │   ├── files/            # File card / preview helpers for attachments
 │   ├── knowledge/        # KnowledgePage: document list -> dedicated master-detail chunk manager
 │   ├── markdown/         # Markdown / code / math / mermaid renderers
-│   ├── messages/         # MessageList, ReplyArea, branch switcher, read aloud
+│   ├── messages/         # MessageList, AgentStepsPanel, ReplyArea, branch switcher, read aloud
 │   ├── search/           # Citation superscripts, hover cards, search panel
 │   ├── session/          # SessionView, Welcome, MobileHeader
 │   ├── settings/         # SettingsDialog: theme, language, voice, location, data, status
@@ -277,7 +313,10 @@ the original chat-demo store expects:
    `message_stop`. If the backend only sends `done` (tool path without a tool call),
    the adapter emits `RagResponse.answer` as a text delta.
 5. `services/chat/view.ts` rewrites inline `[n]` markers to `[citation:n]` so the
-   original superscript/hover-card UI renders backend citations. Its
+   original superscript/hover-card UI renders backend citations. Backend `step` events become
+   `agent_step` blocks rendered by `AgentStepsPanel` (collapsible execution timeline, auto-collapsed
+   after completion, expandable args/reasoning/web results/errors); `webSources` derived from those
+   steps are shown as a separate "网页来源" source-card group, persisted via `agentSteps` in history. Its
    `normalizeMarkdown()` also inserts the spaces Qwen often omits after headings and
    list markers (`###结论`, `1.内容`, `-内容`), so the CommonMark renderer formats them.
 6. Document source URLs use `/api/documents/{docId}/preview` (inline, content type by
@@ -289,9 +328,15 @@ chat-demo's `Session` model, renames via `PUT`, deletes via `DELETE`, and keeps 
 attachment blobs in IndexedDB. The store's original branch/draft/regenerate logic stays
 client-side; messages are persisted by the backend during streaming.
 
+The right-side scroll index (`components/base/ScrollIndexNav.tsx`, shared by the chat
+question nav and the chunk-manager slice index) has non-obvious active/scroll rules
+(center-line detection with hysteresis, click pins the highlight in place, highlight walks
+row by row back to the middle line, no list auto-scroll while expanded). See
+`docs/superpowers/specs/2026-12-19-scroll-index-nav-design.md` before changing it.
+
 ### Feature Status
 
-- **Wired**: text chat + streaming, deep thinking (Qwen3 `enable_thinking`,
+- **Wired**: text chat + streaming, unified agent loop with visible execution steps (tool rows, expandable args/reasoning/results/errors, persisted + restored on refresh), 联网搜索 toggle (`search=true` enables DeepSeek web search/fetch; disabled means no web tools), web source cards, deep thinking (Qwen3 `enable_thinking`,
   `reasoning_content` streamed as thinking events), smart search (document hits
   streamed as `search` events and rendered with the chat-demo source panel), citations,
   session list/history/rename/delete + session search, knowledge base upload / rename /
@@ -301,7 +346,9 @@ client-side; messages are persisted by the backend during streaming.
   (`knowledgeUploadAutoRenamed`), chat attachments uploaded to the knowledge base and
   scoped retrieval via `docIds`, voice input (recorded WAV uploaded to
   `/api/speech/transcribe`), auth login, read aloud (browser TTS), history export,
-  theme/language/voice settings.
+  theme/language/voice settings, async document processing with progress/stage/error/retry,
+  URL import dialog + original link metadata, batch multi-select (move/reindex/delete),
+  legacy `.ppt/.pot/.pps/.odp` text fallback preview.
 - **Not wired**: history import (the button is disabled with an explanation; export
   works), images attached in chat remain local-only (chat attachment uploads skip
   vision; images must be uploaded to the knowledge base page to be OCR-indexed).
@@ -352,6 +399,10 @@ All `@ConfigurationProperties` classes under `config/` are auto-registered via `
 - `rewrite.*` — enabled flag, model name
 - `tool.*` — enabled flag, model name
 - `intent.*` — enabled flag, model name, confidenceThreshold
+- `agent.*` — `enabled` (true; false falls back to legacy routed pipeline), `model` (default `Qwen/Qwen3-32B` via SiliconFlow, override with `AGENT_MODEL`; `deepseek-ai/DeepSeek-V4.1-Flash` was more stable in multi-step eval), `maxSteps` (6), `toolResultMaxChars` (2000), `contextBudgetChars` (30000); `agent.web-search.*` — `deepseek.baseUrl` (`https://api.deepseek.com/v1`), `deepseek.apiKey` (`${DEEPSEEK_API_KEY:}`), `timeoutMs` (10000), `defaultCount` (5), `maxCount` (10), `maxContentChars` (4000), `retryBaseDelayMs` (500), `maxRetries` (3). `application-test.yml` blanks the DeepSeek key and uses 1 ms retry delay.
 - `security.api-key.*` — enabled flag only (token comes from `AuthTokenService`, not config)
 - `cors.*` — allowed origins list
 - `file.storage.*` — document storage path
+- `ocr.*` — enabled, localEnabled, visionFallbackEnabled, maxVisionPages (20), minPageChars (20), sparseVisionThreshold (30), renderDpi (200), maxPages (300), maxChars (2000000), localLanguage (`zh-Hans-CN`), localTimeoutMs
+- `url-import.*` — enabled, allowPrivateHosts (false; true in test), connectTimeoutMs (10000), readTimeoutMs (15000), maxRedirects (5), maxBytes (5MB), minContentChars (40)
+- `async-upload.*` — enabled, workers (3), queueCapacity (100), timeoutMinutes (10), watchdogIntervalSeconds (30)

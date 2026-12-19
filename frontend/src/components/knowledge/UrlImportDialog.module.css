@@ -1,0 +1,75 @@
+.dialog {
+  width: 520px !important;
+  max-width: calc(100vw - 32px) !important;
+  padding: 20px 20px 16px !important;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.input:focus {
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+/* 复用全站 Select 组件，只把触发器放宽到与输入框一致 */
+.selectTrigger {
+  width: 100%;
+  max-width: none !important;
+  height: 40px !important;
+  border: 1px solid var(--dsw-alias-border-l2) !important;
+  border-radius: 10px !important;
+  background: var(--dsw-alias-bg-base) !important;
+  font-size: 14px !important;
+}
+
+.selectTrigger:hover:not(:disabled),
+.selectTrigger:focus-visible {
+  background: var(--dsw-alias-bg-base) !important;
+  border-color: var(--dsw-alias-brand-primary) !important;
+  box-shadow: none !important;
+}
+
+.error {
+  font-size: 12px;
+  line-height: 18px;
+  color: #e5484d;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}

@@ -27,6 +27,37 @@ declare module 'mdast' {
 
 const text = (value: string): Text => ({ type: 'text', value })
 
+type MathExtension = ReturnType<typeof math>
+type MathConstruct = Exclude<
+  NonNullable<NonNullable<MathExtension['text']>[string]>,
+  readonly unknown[]
+>
+
+/**
+ * micromark-extension-llm-math 的 dev 构建中，行内公式 `\(...\)` 在前一个字符也是反斜杠时
+ * （例如正文里出现连续的 `\\\`）不会按 previous() 语义跳过，而是触发 devlop 断言
+ * "expected correct previous"，导致开发模式下整页崩溃。这里在进入 tokenizer 前按同样语义跳过，
+ * 行为与生产构建及扩展本意保持一致，`$...$` / `$$...$$` 公式不受影响。
+ */
+const createMathExtension = (): MathExtension => {
+  const extension = math({ singleDollarTextMath: true })
+  const texText = extension.text?.[92]
+  const tokenize = texText && !Array.isArray(texText) ? texText.tokenize : undefined
+  if (!texText || Array.isArray(texText) || !tokenize) {
+    return extension
+  }
+  const guarded: MathConstruct = {
+    ...texText,
+    tokenize(effects, ok, nok) {
+      if (this.previous === 92) {
+        return nok
+      }
+      return tokenize.call(this, effects, ok, nok)
+    },
+  }
+  return { ...extension, text: { ...extension.text, 92: guarded } }
+}
+
 /**
  * 解析正文，并把渲染器不单独处理的节点提前换掉，渲染时无需再读原文：
  * - 传入 sources 时，[citation:N] 换成角标节点，找不到来源的直接去掉
@@ -41,7 +72,7 @@ export function toMdAst(
     extensions: [
       // codeIndented 语法导致有前导空格的列表无法正常渲染
       { ...gfm(), disable: { null: ['codeIndented'] } },
-      math({ singleDollarTextMath: true }),
+      createMathExtension(),
     ],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
   })

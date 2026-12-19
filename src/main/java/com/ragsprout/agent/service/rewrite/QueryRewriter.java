@@ -35,8 +35,23 @@ public class QueryRewriter {
 
             改写后的查询：""";
 
+    /** 单轮完整问题无需改写；只有带指代/省略线索或存在对话历史时才调用模型 */
+    private static boolean needsRewrite(List<ChatMessage> history, String query) {
+        if (history != null && !history.isEmpty()) {
+            return true;
+        }
+        if (query == null) {
+            return false;
+        }
+        return java.util.regex.Pattern.compile("它|她|他|这个|那个|这些|那些|上述|前面|刚才|那么|该文档|该文件|该方案|此|呢")
+                .matcher(query).find();
+    }
+
     public String rewrite(List<ChatMessage> history, String currentQuery) {
         if (!config.isEnabled()) {
+            return currentQuery;
+        }
+        if (!needsRewrite(history, currentQuery)) {
             return currentQuery;
         }
 

@@ -333,6 +333,30 @@ public class MilvusClientWrapper {
     }
 
     /**
+     * 按主键批量查询切片；ids 只接受数字，过滤表达式不存在注入风险。
+     */
+    public List<QueryResp.QueryResult> queryByIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        try {
+            String expr = "id in [" + ids.stream()
+                    .filter(java.util.Objects::nonNull)
+                    .map(String::valueOf)
+                    .collect(java.util.stream.Collectors.joining(", ")) + "]";
+            QueryResp resp = client.query(QueryReq.builder()
+                    .collectionName(config.getCollectionName())
+                    .filter(expr)
+                    .outputFields(List.of("id", "chunk_text", "doc_id", "source", "source_url"))
+                    .consistencyLevel(ConsistencyLevel.STRONG)
+                    .build());
+            return resp.getQueryResults();
+        } catch (Exception e) {
+            throw new RagException.RetrievalException("Failed to query chunks by ids", e);
+        }
+    }
+
+    /**
      * 更新切片文本与向量。自增主键集合 upsert 会生成新主键，
      * 返回新主键供调用方替换旧 id（否则后续再次编辑 / 删除会指向不存在的旧 id）。
      */

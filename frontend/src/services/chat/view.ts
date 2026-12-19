@@ -7,7 +7,7 @@ import type {
   WebSearchResult,
   WebSearchToolResultBlock,
 } from '../api/types.js'
-import type { AssistantMessage, ThinkingPart } from './types.js'
+import type { AssistantMessage, ReplyBlock, ThinkingPart } from './types.js'
 
 /**
  * 由回复的内容块推导界面需要的结构：思考与工具步骤的时间线、带引用角标的正文、可引用的来源列表。
@@ -77,6 +77,8 @@ export type ReplyView = {
   sources: Source[]
   /** 搜索到的网页（去重），用于底部汇总与搜索结果列表 */
   searchResults: Source[]
+  /** agent 联网搜索/抓取得到的网页来源（独立于知识库 [n] 引用） */
+  webSources: Source[]
 }
 
 export const getSiteName = (url: string) => {
@@ -220,7 +222,42 @@ const joinTextBlocks = (
   }
 }
 
+/**
+ * Agent 最终轮的 thinking 事件可能晚于正文 token 到达（后端需确认本轮没有 tool_calls 才会下发）；
+ * done 阶段的 agent_web_sources 等非可视块也可能追加在 thinking 之后。
+ * 渲染时把这些尾部思考块归位到正文之前，保持“思考在上、回答在下”的阅读顺序。
+ */
+const orderBlocksForView = (blocks: ReplyBlock[]): ReplyBlock[] => {
+  const trailingThinkingIndexes = new Set<number>()
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i]
+    if (block.type === 'agent_web_sources') {
+      continue
+    }
+    if (block.type === 'thinking') {
+      trailingThinkingIndexes.add(i)
+      continue
+    }
+    break
+  }
+  if (trailingThinkingIndexes.size === 0) {
+    return blocks
+  }
+  const trailing = blocks.filter((_, index) => trailingThinkingIndexes.has(index))
+  const rest = blocks.filter((_, index) => !trailingThinkingIndexes.has(index))
+  // 归位到末尾连续正文（忽略非可视块）之前
+  let insertAt = rest.length
+  while (
+    insertAt > 0 &&
+    (rest[insertAt - 1].type === 'text' || rest[insertAt - 1].type === 'agent_web_sources')
+  ) {
+    insertAt--
+  }
+  return [...rest.slice(0, insertAt), ...trailing, ...rest.slice(insertAt)]
+}
+
 export const buildReplyView = (reply: AssistantMessage, streaming: boolean): ReplyView => {
+  const orderedBlocks = orderBlocksForView(reply.blocks)
   const results = new Map<string, WebSearchToolResultBlock | WebFetchToolResultBlock>()
   for (const block of reply.blocks) {
     if (block.type === 'web_search_tool_result' || block.type === 'web_fetch_tool_result') {
@@ -229,6 +266,7 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
   }
 
   const registry = new SourceRegistry()
+  const webRegistry = new SourceRegistry()
   const searchResults: Source[] = []
   const steps: Step[] = []
   const mergedSearch = new Map<ServerToolKind, SearchStep>()
@@ -273,7 +311,7 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
     pendingText = []
   }
 
-  reply.blocks.forEach((block, index) => {
+  orderedBlocks.forEach((block, index) => {
     // 模板统一由 describeReply 展示，不能混入模型正文或工具步骤前的说明文字。
     if (block.type === 'text' && block.isTemplate) {
       return
@@ -283,6 +321,34 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
     }
     if (block.type === 'text') {
       pendingText.push({ index, text: block.text, citations: block.citations })
+      return
+    }
+    if (block.type === 'agent_step') {
+      // agent 步骤块由独立的执行过程面板渲染；网页结果单独进入“网页来源”分组
+      for (const item of block.results ?? []) {
+        if (!item.url) {
+          continue
+        }
+        webRegistry.add(item.url, item.title || item.url, item.date ?? null, {
+          snippet: item.snippet ?? '',
+          site_icon: item.siteIcon ?? null,
+          site_name: item.siteName ?? null,
+        })
+      }
+      return
+    }
+    if (block.type === 'agent_web_sources') {
+      // done.webSources 合并去重后的网页来源（与步骤内 results 等价，兜底补全）
+      for (const item of block.sources) {
+        if (!item.url) {
+          continue
+        }
+        webRegistry.add(item.url, item.title || item.url, item.date ?? null, {
+          snippet: item.snippet ?? '',
+          site_icon: item.siteIcon ?? null,
+          site_name: item.siteName ?? null,
+        })
+      }
       return
     }
     if (block.type === 'thinking') {
@@ -401,6 +467,7 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
     answer: answer && answer.text ? answer : null,
     sources: registry.list,
     searchResults,
+    webSources: webRegistry.list,
   }
 }
 

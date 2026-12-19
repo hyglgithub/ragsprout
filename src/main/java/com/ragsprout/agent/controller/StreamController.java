@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @RestController
@@ -27,6 +28,8 @@ import java.util.concurrent.Executors;
 @RequiredArgsConstructor
 @Tag(name = "RAG Streaming", description = "SSE streaming RAG endpoints")
 public class StreamController {
+
+    private static final int MAX_QUESTION_LENGTH = 2000;
 
     private final RagPipeline ragPipeline;
     private final RagConfig ragConfig;
@@ -49,37 +52,65 @@ public class StreamController {
             throw new com.ragsprout.agent.exception.RagException(
                     "INVALID_QUESTION", "问题不能为空");
         }
+        if (request.getQuestion().length() > MAX_QUESTION_LENGTH) {
+            throw new com.ragsprout.agent.exception.RagException(
+                    "INVALID_QUESTION", "问题过长（最多 " + MAX_QUESTION_LENGTH + " 个字符）");
+        }
         SseEmitter emitter = new SseEmitter(ragConfig.getStreamTimeoutMs());
+
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+        // 先注册取消回调，再提交执行任务，避免极短请求在回调注册前结束/超时导致竞态
+        emitter.onTimeout(() -> {
+            cancelled.set(true);
+            log.warn("SSE timeout for request: {}", request.getQuestion());
+            emitter.complete();
+        });
+        emitter.onError(e -> {
+            cancelled.set(true);
+            log.warn("SSE error", e);
+        });
+        emitter.onCompletion(() -> cancelled.set(true));
 
         executor.execute(() -> {
             try {
                 RagPipeline.StreamCallback pipelineCallback = new RagPipeline.StreamCallback() {
                             @Override
                             public void onToken(String token) {
+                                if (cancelled.get()) {
+                                    return;
+                                }
                                 try {
                                     // 以 JSON 对象下发：SSE 规范会吞掉 data 行冒号后的首个空格，
                                     // 纯文本 token 的首空格（英文分词）会丢失
                                     emitter.send(SseEmitter.event()
                                             .name("token")
                                             .data(Map.of("token", token)));
-                                } catch (IOException e) {
+                                } catch (IOException | IllegalStateException e) {
+                                    cancelled.set(true);
                                     log.warn("SSE send failed", e);
                                 }
                             }
 
                             @Override
                             public void onThinking(String thinking) {
+                                if (cancelled.get()) {
+                                    return;
+                                }
                                 try {
                                     emitter.send(SseEmitter.event()
                                             .name("thinking")
                                             .data(Map.of("thinking", thinking)));
-                                } catch (IOException e) {
+                                } catch (IOException | IllegalStateException e) {
+                                    cancelled.set(true);
                                     log.warn("SSE send thinking failed", e);
                                 }
                             }
 
                             @Override
                             public void onSearch(String query, List<SearchHit> hits) {
+                                if (cancelled.get()) {
+                                    return;
+                                }
                                 try {
                                     Map<String, Object> payload = new LinkedHashMap<>();
                                     payload.put("query", query);
@@ -87,9 +118,30 @@ public class StreamController {
                                     emitter.send(SseEmitter.event()
                                             .name("search")
                                             .data(payload));
-                                } catch (IOException e) {
+                                } catch (IOException | IllegalStateException e) {
+                                    cancelled.set(true);
                                     log.warn("SSE send search results failed", e);
                                 }
+                            }
+
+                            @Override
+                            public void onStep(com.ragsprout.agent.model.AgentStep step) {
+                                if (cancelled.get()) {
+                                    return;
+                                }
+                                try {
+                                    emitter.send(SseEmitter.event()
+                                            .name("step")
+                                            .data(step));
+                                } catch (IOException | IllegalStateException e) {
+                                    cancelled.set(true);
+                                    log.warn("SSE send step failed", e);
+                                }
+                            }
+
+                            @Override
+                            public boolean isCancelled() {
+                                return cancelled.get();
                             }
 
                             @Override
@@ -99,8 +151,12 @@ public class StreamController {
                                             .name("done")
                                             .data(response));
                                     emitter.complete();
-                                } catch (IOException e) {
-                                    emitter.completeWithError(e);
+                                } catch (IOException | IllegalStateException e) {
+                                    if (e instanceof IOException) {
+                                        emitter.completeWithError(e);
+                                    } else {
+                                        log.debug("SSE complete after done failed: {}", e.getMessage());
+                                    }
                                 }
                             }
 
@@ -136,12 +192,6 @@ public class StreamController {
                 emitter.completeWithError(e);
             }
         });
-
-        emitter.onTimeout(() -> {
-            log.warn("SSE timeout for request: {}", request.getQuestion());
-            emitter.complete();
-        });
-        emitter.onError(e -> log.warn("SSE error", e));
 
         return emitter;
     }

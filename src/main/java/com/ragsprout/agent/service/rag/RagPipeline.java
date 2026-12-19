@@ -1,6 +1,9 @@
 package com.ragsprout.agent.service.rag;
 
 import com.ragsprout.agent.client.SiliconFlowClient;
+import com.ragsprout.agent.config.AgentConfig;
+import com.ragsprout.agent.model.AgentStep;
+import com.ragsprout.agent.service.agent.AgentService;
 import com.ragsprout.agent.exception.RagException;
 import com.ragsprout.agent.model.ChatMessage;
 import com.ragsprout.agent.model.Chunk;
@@ -42,13 +45,24 @@ public class RagPipeline {
     private final IntentClassifier intentClassifier;
     private final SessionRepository sessionRepository;
     private final DocumentRepository documentRepository;
+    private final AgentService agentService;
+    private final AgentConfig agentConfig;
 
     public RagResponse execute(String question) {
         return execute(question, null);
     }
 
     public RagResponse execute(String question, String sessionId) {
-        log.info("Executing RAG pipeline for question: {}, sessionId: {}", question, sessionId);
+        return execute(question, sessionId, false, false, null, false, null);
+    }
+
+    public RagResponse execute(String question, String sessionId, boolean thinking, boolean search,
+                               List<String> docIds, boolean replaceLastTurn, List<?> attachments) {
+        if (agentConfig != null && agentConfig.isEnabled()) {
+            return agentService.execute(question, sessionId, thinking, search, docIds,
+                    replaceLastTurn, attachments);
+        }
+        log.info("Executing legacy RAG pipeline for question: {}, sessionId: {}", question, sessionId);
 
         try {
             // Step 1: Load session history
@@ -61,16 +75,14 @@ public class RagPipeline {
             log.info("Detected intent: {} (confidence={})", intentResult.getIntent(), intentResult.getConfidence());
 
             // Step 3: Route based on intent
-            switch (intentResult.getIntent()) {
-                case IntentClassifier.INTENT_TOOL:
-                    return handleToolIntent(question, sessionId, history);
-                case IntentClassifier.INTENT_CHITCHAT:
-                    return handleChitchatIntent(question, sessionId, history, intentResult);
-                case IntentClassifier.INTENT_CLARIFICATION:
-                    return handleClarificationIntent(question, sessionId, intentResult);
-                default:
-                    return handleKnowledgeIntent(question, sessionId, history);
-            }
+            RagResponse response = switch (intentResult.getIntent()) {
+                case IntentClassifier.INTENT_TOOL -> handleToolIntent(question, sessionId, history);
+                case IntentClassifier.INTENT_CHITCHAT -> handleChitchatIntent(question, sessionId, history, intentResult);
+                case IntentClassifier.INTENT_CLARIFICATION -> handleClarificationIntent(question, sessionId, intentResult);
+                default -> handleKnowledgeIntent(question, sessionId, history);
+            };
+            response.setIntent(intentResult.getIntent());
+            return response;
 
         } catch (RagException e) {
             log.error("RAG pipeline failed", e);
@@ -109,6 +121,9 @@ public class RagPipeline {
             answer = functionCallService.chatWithTools(systemPrompt, question);
         }
 
+        if (!chunks.isEmpty()) {
+            answer = normalizeAnswerCitations(answer, chunks);
+        }
         if (sessionId != null) {
             sessionMemoryService.addMessage(sessionId, "user", question);
             sessionMemoryService.addMessage(sessionId, "assistant", answer);
@@ -279,7 +294,12 @@ public class RagPipeline {
     public void executeStreaming(String question, String sessionId, boolean thinking,
                                   boolean search, List<String> docIds, boolean replaceLastTurn,
                                   List<?> attachments, StreamCallback callback) {
-        log.info("Executing streaming RAG pipeline for: {} (thinking={}, search={}, attachments={}, replaceLastTurn={})",
+        if (agentConfig != null && agentConfig.isEnabled()) {
+            agentService.executeStreaming(question, sessionId, thinking, search, docIds,
+                    replaceLastTurn, attachments, callback);
+            return;
+        }
+        log.info("Executing legacy streaming RAG pipeline for: {} (thinking={}, search={}, attachments={}, replaceLastTurn={})",
                 question, thinking, search, docIds == null ? 0 : docIds.size(), replaceLastTurn);
 
         try {
@@ -681,31 +701,15 @@ public class RagPipeline {
         return hits;
     }
 
-    private List<RagResponse.CitationInfo> parseCitations(String answer, List<Chunk> chunks) {
-        List<RagResponse.CitationInfo> citations = new ArrayList<>();
-        java.util.Set<Integer> addedIndices = new java.util.HashSet<>();
-        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("\\[(\\d+)]");
-        java.util.regex.Matcher matcher = pattern.matcher(answer);
-        List<List<Chunk>> documents = promptService.groupChunksByDocument(chunks);
+    /**
+     * 校正越界引用编号（委托 CitationService，旧链路与新 agent 链路共用）。
+     */
+    private String normalizeAnswerCitations(String answer, List<Chunk> chunks) {
+        return CitationService.normalizeAnswerCitations(answer, chunks, promptService);
+    }
 
-        while (matcher.find()) {
-            int index = Integer.parseInt(matcher.group(1));
-            if (index >= 1 && index <= documents.size() && !addedIndices.contains(index)) {
-                List<Chunk> documentChunks = documents.get(index - 1);
-                Chunk first = documentChunks.get(0);
-                RagResponse.CitationInfo citation = new RagResponse.CitationInfo();
-                citation.setIndex(index);
-                citation.setSource(first.getSource());
-                citation.setSourceUrl(first.getSourceUrl());
-                citation.setChunkContent(documentChunks.stream()
-                        .map(Chunk::getContent)
-                        .filter(content -> content != null && !content.isBlank())
-                        .collect(java.util.stream.Collectors.joining("\n\n")));
-                citations.add(citation);
-                addedIndices.add(index);
-            }
-        }
-        return citations;
+    private List<RagResponse.CitationInfo> parseCitations(String answer, List<Chunk> chunks) {
+        return CitationService.parseCitations(answer, chunks, promptService);
     }
 
     private void persistToSqlite(String sessionId, String question, String answer,
@@ -815,6 +819,15 @@ public class RagPipeline {
 
         /** 智能搜索命中的知识库文档 */
         default void onSearch(String query, List<SearchHit> hits) {
+        }
+
+        /** Agent 工具执行步骤（running / success / error） */
+        default void onStep(AgentStep step) {
+        }
+
+        /** 客户端停止/断开时由 SSE 层置位，agent 每轮 LLM/工具前检查 */
+        default boolean isCancelled() {
+            return false;
         }
 
         void onComplete(RagResponse response);

@@ -4,7 +4,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     last_active_at TEXT NOT NULL DEFAULT (datetime('now')),
     message_count INTEGER NOT NULL DEFAULT 0,
-    summary TEXT
+    summary TEXT,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    pinned_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -17,6 +19,8 @@ CREATE TABLE IF NOT EXISTS messages (
     thinking_seconds INTEGER,
     search_results TEXT,
     attachments TEXT,
+    agent_steps TEXT,
+    interrupted INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
 );
@@ -30,7 +34,16 @@ CREATE TABLE IF NOT EXISTS documents (
     file_hash TEXT NOT NULL DEFAULT '',
     file_path TEXT NOT NULL DEFAULT '',
     folder_id TEXT,
-    sort_order INTEGER NOT NULL DEFAULT 0
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    import_url TEXT,
+    import_time TEXT,
+    process_status TEXT,
+    process_stage TEXT,
+    process_progress INTEGER,
+    process_error TEXT,
+    process_started_at TEXT,
+    process_finished_at TEXT,
+    file_size INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS knowledge_folders (

@@ -141,4 +141,37 @@ class SessionRepositoryTest {
         assertEquals("a1", rows.get(1).get("content"));
         assertFalse(repository.deleteLastTurn("missing-session"));
     }
+
+    @Test
+    void saveMessageStoresAgentStepsJson() {
+        repository.updateSessionOnMessage("s1", "t", 2);
+        repository.saveMessage("s1", "user", "q", null);
+        List<Map<String, Object>> steps = List.of(Map.of(
+                "stepIndex", 0, "tool", "search_knowledge", "status", "success", "summary", "命中 1 条切片"));
+        repository.saveMessage("s1", "assistant", "a[1]", List.of(), "思考", 2,
+                null, null, steps);
+
+        List<Map<String, Object>> rows = repository.findMessagesBySessionId("s1");
+        assertEquals(2, rows.size());
+        assertNull(rows.get(0).get("agent_steps"));
+        String agentStepsJson = String.valueOf(rows.get(1).get("agent_steps"));
+        List<?> parsed = new com.google.gson.Gson().fromJson(agentStepsJson, List.class);
+        assertEquals(1, parsed.size());
+        assertEquals("search_knowledge", ((Map<?, ?>) parsed.get(0)).get("tool"));
+        assertEquals("success", ((Map<?, ?>) parsed.get(0)).get("status"));
+    }
+
+    @Test
+    void markLastAssistantInterruptedSetsFlagOnLatestAssistantOnly() {
+        addTurn("s1", "title", "q1", "a1");
+        repository.markLastAssistantInterrupted("s1");
+
+        List<Map<String, Object>> rows = repository.findMessagesBySessionId("s1");
+        assertEquals(2, rows.size());
+        assertEquals("user", rows.get(0).get("role"));
+        Object userFlag = rows.get(0).get("interrupted");
+        assertTrue(userFlag == null || Integer.valueOf(0).equals(userFlag));
+        assertEquals(1, ((Number) rows.get(1).get("interrupted")).intValue());
+    }
+
 }

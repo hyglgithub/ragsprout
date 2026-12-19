@@ -43,4 +43,15 @@ class GetOrderStatusToolTest {
         assertTrue(json.has("logistics"));
         assertTrue(json.has("timeline"));
     }
+
+    @Test
+    void missingOrInvalidOrderIdReturnsStructuredError() {
+        JsonObject missing = new JsonObject();
+        assertTrue(JsonParser.parseString(tool.execute(missing)).getAsJsonObject().has("error"));
+        JsonObject wrongType = new JsonObject();
+        wrongType.add("orderId", new com.google.gson.JsonArray());
+        assertEquals("orderId 参数格式无效",
+                JsonParser.parseString(tool.execute(wrongType)).getAsJsonObject().get("error").getAsString());
+    }
+
 }

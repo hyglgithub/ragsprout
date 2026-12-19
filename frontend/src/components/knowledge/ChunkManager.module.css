@@ -10,44 +10,22 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* 顶栏对齐聊天会话页：底部细边线，标题在左上 */
 .header {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0;
   flex-shrink: 0;
   box-sizing: border-box;
   height: 60px;
-  padding: 0 20px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  padding: 0 18px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
   background-color: var(--dsw-alias-bg-base);
 }
 
-.backButton {
-  flex: 0 0 auto;
-}
-
-.headerIcon {
-  display: flex;
-  flex: 0 0 auto;
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.headerIcon svg {
-  display: block;
-  width: 18px;
-  height: 18px;
-}
-
-.title {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  font-size: 16px;
-  line-height: 22px;
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--dsw-alias-label-primary);
+/* 侧栏收起后给左上角浮动按钮组让位 */
+.headerCollapsed {
+  padding-left: 200px;
 }
 
 .badge {
@@ -65,71 +43,23 @@
   flex: 1;
 }
 
-.addButton {
-  flex-shrink: 0;
-  gap: 6px;
-}
-
-.addButton svg {
-  width: 14px;
-  height: 14px;
-}
-
-.scroll {
+.scroller {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-color: var(--scroll-color) transparent;
 }
 
-.container {
-  box-sizing: border-box;
-  max-width: 880px;
+/* 与聊天消息列同宽的居中内容列 */
+.column {
+  flex-shrink: 0;
+  width: calc(var(--message-list-max-width) - 2 * var(--message-list-padding-horizontal));
+  max-width: calc(100% - 40px);
   margin: 0 auto;
-  padding: 20px 24px 40px;
-}
-
-.toolbar {
-  margin-bottom: 14px;
-}
-
-.searchBar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  box-sizing: border-box;
-  height: 38px;
-  padding: 0 12px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 10px;
-  background-color: var(--dsw-alias-bg-base);
-  color: var(--dsw-alias-label-tertiary);
-  transition: border-color 0.15s ease;
-}
-
-.searchBar:focus-within {
-  border-color: var(--dsw-alias-brand-primary);
-}
-
-.searchBar svg {
-  flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-}
-
-.searchInput {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: none;
-  outline: none;
-  background: transparent;
-  font: inherit;
-  font-size: 14px;
-  color: var(--dsw-alias-label-primary);
-}
-
-.searchInput::placeholder {
-  color: var(--dsw-alias-label-tertiary);
+  padding: 12px 0 24px;
 }
 
 .state {
@@ -143,6 +73,11 @@
   font-size: 13px;
   line-height: 20px;
   color: var(--dsw-alias-label-tertiary);
+}
+
+.stateHint {
+  max-width: 360px;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .stateIcon {
@@ -173,119 +108,261 @@
 .chunkList {
   display: flex;
   flex-direction: column;
-  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.chunkCard {
-  padding: 14px 16px 16px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 14px;
-  background-color: var(--dsw-alias-bg-base);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.chunkCard:hover {
-  border-color: var(--dsw-alias-border-l2);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-}
-
-.chunkHeader {
+/* 每条切片统一为左对齐的蓝色消息气泡：宽度与原消息列一致，下方是操作行与序号 */
+.chunk {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-bottom: 20px;
 }
 
-.chunkIndex {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background-color: var(--dsw-alias-button-ghost-active-fill);
-  color: var(--dsw-alias-brand-primary);
-  font-size: 12px;
-  line-height: 20px;
-  font-weight: 600;
+.bubble {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 16px 12px;
+  border-radius: 22px;
+  background-color: var(--dsw-specific-bubble);
+  color: var(--dsw-alias-label-primary);
+  word-break: break-word;
+}
+
+.bubble :global(.ds-markdown) > :first-child {
+  margin-top: 0;
+}
+
+.bubble :global(.ds-markdown) > :last-child {
+  margin-bottom: 0;
 }
 
 .chunkChars {
-  font-size: 12px;
-  line-height: 20px;
+  flex: 0 0 auto;
   color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: none;
 }
 
-.chunkActions {
+/* 与聊天页一致：操作行默认隐藏，悬停或聚焦该切片时出现，最后一条切片常显 */
+.bottom {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+  padding-bottom: 2px;
+  opacity: 0;
+  transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.chunk:hover .bottom,
+.chunk:focus-within .bottom {
+  opacity: 1;
+}
+
+.bottomAlwaysShow {
+  opacity: 1;
+}
+
+.actions {
   display: flex;
   align-items: center;
-  gap: 2px;
-  margin-left: auto;
+  gap: 10px;
+  margin-left: -6px;
 }
 
-.textButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 8px;
+/* 行内编辑：沿用聊天页编辑消息的样式 */
+.editor {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--dsw-alias-brand-primary);
+  border-radius: 22px;
+  background-color: var(--dsw-alias-bg-base);
+  overflow: hidden;
+}
+
+.editorTextarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  max-height: 202px;
+  padding: 10px 16px;
   border: none;
-  border-radius: 8px;
+  outline: none;
+  resize: none;
   background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-
-.textButton svg {
-  width: 14px;
-  height: 14px;
-}
-
-.textButton:hover {
-  background-color: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
-}
-
-.dangerButton:hover {
-  background-color: var(--dsw-alias-interactive-bg-hover-danger);
-  color: var(--dsw-alias-state-error-primary);
-}
-
-.chunkText {
-  margin: 0;
-  font-size: 14px;
+  font: inherit;
+  font-size: 16px;
   line-height: 24px;
-  color: var(--dsw-alias-label-secondary);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
-.dialog {
-  width: 720px !important;
-  max-width: calc(100vw - 32px) !important;
+.editorActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 6px 10px 10px;
+}
+
+/* 底部添加切片输入框：沿用聊天页输入框的悬浮与样式 */
+.composerContainer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  width: calc(var(--message-list-max-width) - 64px);
+  max-width: calc(100% - 32px);
+  margin: auto auto 0;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    transparent 30%,
+    var(--dsw-alias-bg-base) 30%,
+    var(--dsw-alias-bg-base) 100%
+  );
+}
+
+.composer {
+  --line-height: 24px;
+  --input-padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  cursor: text;
+  font-size: 16px;
+  line-height: var(--line-height);
+  border-radius: 24px;
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  background: var(--dsw-specific-input-major);
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.02),
+    0 2px 4px rgba(0, 0, 0, 0.04);
+  overflow: hidden;
+}
+
+.textareaWrapper {
+  position: relative;
+  width: 100%;
+}
+
+.textarea,
+.mirror {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(var(--line-height) * 2 + var(--input-padding-top));
+  margin: 0;
+  padding: var(--input-padding-top) 12px 0 16px;
+  border: none;
+  font: inherit;
+  line-height: inherit;
+  font-variant-ligatures: no-contextual;
+  word-break: break-word;
+  white-space: pre-wrap;
+  overflow: auto;
 }
 
 .textarea {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 280px;
-  max-height: 55vh;
-  padding: 12px 14px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
+  position: absolute;
+  height: 100%;
+  resize: none;
   outline: none;
-  resize: vertical;
-  background-color: var(--dsw-alias-bg-base);
+  overscroll-behavior: contain;
+  background-color: transparent;
   color: var(--dsw-alias-label-primary);
-  font: inherit;
-  font-size: 14px;
-  line-height: 22px;
+  caret-color: var(--dsw-alias-brand-text);
 }
 
-.textarea:focus {
-  border-color: var(--dsw-alias-brand-primary);
+.textarea::placeholder {
+  color: var(--dsw-alias-label-caption);
+  user-select: none;
+}
+
+@media not all and (min-width: 440px) {
+  .textarea,
+  .mirror {
+    min-height: calc(var(--line-height) * 1.25 + var(--input-padding-top));
+  }
+}
+
+.mirror {
+  visibility: hidden;
+  pointer-events: none;
+  max-height: 240px;
+}
+
+.composerRow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 8px 12px 12px;
+}
+
+/* 输入框下方提示：对应聊天页输入框下的说明文字 */
+.composerCaveat {
+  width: 100%;
+  padding: 6px 0 calc(10px + env(safe-area-inset-bottom));
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--dsw-alias-label-tertiary);
+  user-select: none;
+}
+
+.composerCount {
+  flex: 0 0 auto;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.addButton {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-left: 2px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-static-neutral-bluish-00);
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.addButton:not(.addDisabled):hover {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+.addDisabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.addButton svg {
+  display: block;
+}
+
+.spinner {
+  display: flex;
+  animation: chunk-spin 1s linear infinite;
 }
 
 .dialogActions {
@@ -307,19 +384,25 @@
   }
 }
 
+@media not all and (min-width: 768px) {
+  .composerContainer {
+    position: relative;
+    bottom: auto;
+    flex-shrink: 0;
+    margin: 0 auto;
+  }
+}
 
 @media (max-width: 640px) {
   .header {
-    gap: 6px;
     padding: 0 12px;
   }
 
-  .headerIcon,
-  .badge {
-    display: none;
+  .column {
+    max-width: calc(100% - 24px);
   }
 
-  .addButton {
-    padding: 0 10px;
+  .badge {
+    display: none;
   }
 }

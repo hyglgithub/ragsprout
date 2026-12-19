@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
+import { useTranslate } from '../../i18n/index.js'
 import {
   buildMessageVersions,
   getVisibleMessages,
@@ -9,6 +10,7 @@ import { selectMessageVersion } from '../../services/chat/store.js'
 import type { Session } from '../../services/chat/types.js'
 import { closeSearchPanel } from '../search/searchPanelState.js'
 import { AssistantMessage } from './AssistantMessage.js'
+import { ScrollIndexNav, type ScrollIndexNavItem } from '../base/ScrollIndexNav.js'
 import { ScrollToBottomContext } from './scrollContext.js'
 import { UserMessage } from './UserMessage.js'
 import type { Message } from '../../services/chat/types.js'
@@ -43,6 +45,7 @@ export const MessageList = ({
   footer: React.ReactNode
 }) => {
   const isMobile = useIsMobile()
+  const t = useTranslate()
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const stickyRef = useRef(true)
@@ -58,6 +61,23 @@ export const MessageList = ({
   )
   if (versions !== previousVersions) {
     setPreviousVersions(versions)
+  }
+  // 右侧问题导航只关心用户提问的内容、附件名与分支序号
+  const navItems: ScrollIndexNavItem[] = []
+  for (const message of messages) {
+    if (message.role !== 'user') {
+      continue
+    }
+    const version = versions.get(message.id)
+    navItems.push({
+      id: message.id,
+      text:
+        message.content.replace(/\s+/g, ' ').trim() ||
+        message.files.map((file) => file.name).join('、') ||
+        t('questionNavEmpty'),
+      branch:
+        version && version.ids.length > 1 ? `${version.index + 1}/${version.ids.length}` : null,
+    })
   }
   const lastMessageId = messages.at(-1)?.id
   const scrollToBottom = useCallback(() => {
@@ -177,6 +197,9 @@ export const MessageList = ({
         </div>
         {footer}
       </div>
+      {!isMobile && navItems.length > 1 ? (
+        <ScrollIndexNav items={navItems} scrollRef={scrollRef} />
+      ) : null}
     </ScrollToBottomContext.Provider>
   )
 }

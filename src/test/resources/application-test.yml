@@ -16,3 +16,12 @@ file:
 
 auth:
   token-file: target/test-data/auth-token.txt
+
+url-import:
+  allow-private-hosts: true
+
+agent:
+  web-search:
+    deepseek:
+      api-key: ""
+    retry-base-delay-ms: 1

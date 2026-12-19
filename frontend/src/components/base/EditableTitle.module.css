@@ -1,0 +1,106 @@
+/* 对齐 DeepSeek 顶栏标题：40px 胶囊，悬停出现细边框 + 轻阴影，点击原地变输入框 */
+.trigger {
+  display: inline-block;
+  box-sizing: border-box;
+  height: 40px;
+  max-width: min(480px, 100%);
+  min-width: 0;
+  margin: 0 0 0 var(--editable-title-offset, -12px);
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 22px;
+  background: transparent;
+  font: var(--dsw-font-s-strong-14);
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition:
+    box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+    background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.trigger:hover {
+  border-color: var(--dsw-alias-border-l2);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.02),
+    0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+
+/*
+ * 编辑态：与 DeepSeek 一致的胶囊输入框——透明底、22px 圆角、40px 高、0 12px 内边距，
+ * 用内嵌 1px 品牌色描边表示聚焦；宽度由隐藏镜像文字撑开，上限 480px。
+ */
+.editWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 40px;
+  max-width: min(480px, 100%);
+  margin: 0 0 0 var(--editable-title-offset, -12px);
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 22px;
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-brand-primary);
+  font: var(--dsw-font-s-strong-14);
+  color: var(--dsw-alias-label-primary);
+  transition:
+    border-color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+    background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+    color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 输入区域：宽度由隐藏镜像文字撑开（只随真正输入的文字变化），输入框绝对定位覆盖其上 */
+.field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.mirror {
+  display: block;
+  min-width: 0;
+  visibility: hidden;
+  white-space: pre;
+  line-height: 22px;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.input {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+/* 文件名后缀：留在输入框末尾但不可编辑，让编辑态胶囊宽度与展示态一致、不跳动 */
+.suffix {
+  flex: 0 0 auto;
+  white-space: pre;
+  line-height: 22px;
+  color: var(--dsw-alias-label-tertiary);
+  user-select: none;
+}

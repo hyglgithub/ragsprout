@@ -49,8 +49,9 @@ class EmbeddingServiceImplTest {
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<String>> batches = ArgumentCaptor.forClass(List.class);
         verify(client, times(3)).embed(batches.capture());
-        assertEquals(List.of(32, 32, 6),
-                batches.getAllValues().stream().map(List::size).collect(Collectors.toList()));
+        // 批次并行提交，mock 记录到的调用顺序不固定；按大小排序后校验批次切分
+        assertEquals(List.of(6, 32, 32),
+                batches.getAllValues().stream().map(List::size).sorted().collect(Collectors.toList()));
     }
 
     @Test

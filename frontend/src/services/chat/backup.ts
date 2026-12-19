@@ -40,6 +40,31 @@ export const exportHistory = (): Promise<{ name: string; blob: Blob }> =>
     return { name: backupFileName(now), blob }
   })
 
+/** 导出选中的会话（与全部导出同格式，可再次导入）。 */
+export const exportSessions = (ids: string[]): Promise<{ name: string; blob: Blob }> =>
+  enqueueBackup(async () => {
+    const wanted = new Set(ids)
+    const { sessions, sessionCache } = useChatStore.getState()
+    async function* readSessions(): AsyncGenerator<Session> {
+      for (const summary of sessions) {
+        if (!wanted.has(summary.id)) {
+          continue
+        }
+        const session = Object.hasOwn(sessionCache, summary.id)
+          ? sessionCache[summary.id]
+          : await db.loadSession(summary.id)
+        if (!session) {
+          continue
+        }
+        yield { ...session, ...summary }
+      }
+    }
+    const { exportArchive } = await import('./history/exportArchive.js')
+    const now = new Date()
+    const blob = await exportArchive(readSessions())
+    return { name: `ragsprout_chats-${formatDate(now)}.zip`, blob }
+  })
+
 /**
  * 确认覆盖后调用：先检查 ZIP 格式与版本，校验失败时保留正在生成的回答；
  * 通过后从 ZIP 流式写入暂存，成功才替换原有会话与图片原件。返回导入的会话数。

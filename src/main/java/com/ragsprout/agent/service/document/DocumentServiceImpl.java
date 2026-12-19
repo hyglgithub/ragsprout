@@ -1,5 +1,6 @@
 package com.ragsprout.agent.service.document;
 
+import com.ragsprout.agent.config.OcrConfig;
 import com.ragsprout.agent.exception.RagException;
 import com.ragsprout.agent.model.ParseResult;
 import com.ragsprout.agent.util.TextUtil;
@@ -33,15 +34,26 @@ public class DocumentServiceImpl implements DocumentService {
 
     private final Tika tika = new Tika();
     private final Parser parser = new AutoDetectParser();
-    private final StructuredDocumentParser structuredParser = new StructuredDocumentParser();
+    private final StructuredDocumentParser structuredParser;
+    private final PdfDocumentParser pdfParser;
     private final ImageRecognitionService imageRecognitionService;
 
     @Autowired
-    public DocumentServiceImpl(ImageRecognitionService imageRecognitionService) {
+    public DocumentServiceImpl(ImageRecognitionService imageRecognitionService, OcrService ocrService,
+                               OcrConfig ocrConfig) {
         this.imageRecognitionService = imageRecognitionService;
+        this.structuredParser = new StructuredDocumentParser(ocrService);
+        this.pdfParser = ocrService != null && ocrConfig != null
+                ? new PdfDocumentParser(ocrService, ocrConfig) : null;
     }
 
-    /** 单元测试或无 Spring 场景：不启用图片识别，图片交由 Tika 处理 */
+    public DocumentServiceImpl(ImageRecognitionService imageRecognitionService) {
+        this.imageRecognitionService = imageRecognitionService;
+        this.structuredParser = new StructuredDocumentParser();
+        this.pdfParser = null;
+    }
+
+    /** 单元测试或无 Spring 场景：不启用图片识别与 OCR，图片交由 Tika 处理 */
     public DocumentServiceImpl() {
         this(null);
     }
@@ -70,6 +82,11 @@ public class DocumentServiceImpl implements DocumentService {
         ParseResult structured = structuredParser.parse(fileName, content);
         if (structured != null) {
             return structured;
+        }
+
+        // PDF：按页提取文本层，扫描页/乱码页走 OCR；失败时返回明确原因（不再回退 Tika）
+        if (pdfParser != null && isPdf(fileName, content)) {
+            return pdfParser.parse(fileName, content);
         }
 
         if (imageRecognitionService != null && ImageRecognitionService.detectMime(fileName, content) != null) {
@@ -145,6 +162,14 @@ public class DocumentServiceImpl implements DocumentService {
             }
             return ParseResult.failure(reason);
         }
+    }
+
+    private static boolean isPdf(String fileName, byte[] content) {
+        if (fileName != null && fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) {
+            return true;
+        }
+        return content.length >= 5 && content[0] == '%' && content[1] == 'P' && content[2] == 'D'
+                && content[3] == 'F' && content[4] == '-';
     }
 
     @Override

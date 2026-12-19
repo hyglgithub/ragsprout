@@ -1,4 +1,5 @@
 .content {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -81,15 +82,56 @@
 .tree {
   display: flex;
   flex-direction: column;
+  padding-bottom: 20px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dsw-alias-border-l2) transparent;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent);
+}
+
+.tree::-webkit-scrollbar {
+  width: 6px;
+}
+
+.tree::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--dsw-alias-border-l2);
+}
+
+.tree > * {
+  flex-shrink: 0;
+}
+
+/* 与「目录」分组标题（sidebarShared.sectionHeader）保持完全一致的字号 / 字重 / 颜色 / 左内边距 */
+.rootGroupLabel {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 26px;
+  padding: 10px 10px 2px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  user-select: none;
 }
 
 /* 行高、内边距、圆角、字号、悬停与选中样式来自共享的 sidebarShared.module.css */
+/* 多选复选框与右侧文件图标之间的间距由行内 gap 提供，不再叠加 checkSlot 的右边距 */
+.treeRow > .treeCheckSlot {
+  margin-right: 0;
+}
 .treeRow {
   width: 100%;
   min-width: 0;
   gap: 6px;
   line-height: 18px;
   --sidebar-item-indent: calc(var(--depth, 0) * 22px);
+}
+
+/* 仅文件夹内的文档收紧左侧留白（根目录文档保持原有 10px 间距） */
+.treeRow.treeDocRow {
+  padding-left: calc(var(--depth, 0) * 18px + 4px);
 }
 
 .treeRow:focus-visible {
@@ -162,19 +204,37 @@
   white-space: nowrap;
 }
 
-.unindexedBadge {
-  flex: 0 0 auto;
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-secondary);
-  font-size: 11px;
-  line-height: 17px;
-  white-space: nowrap;
+/* 文件夹行：标题右侧为覆盖式操作区（2 个按钮 + 6px 右侧留白 + 2px 间隔）预留宽度，
+   折叠箭头留在操作区左侧并压在渐隐层之上 */
+.treeRow[data-folder-id]:has([data-row-actions]) .rowTitle {
+  box-sizing: border-box;
+  padding-right: 60px;
+}
+
+/* 折叠的文件夹在按钮与标题之间还有折叠箭头，渐隐区向左延长到箭头之前，避免文字与箭头重叠 */
+.treeRow[aria-expanded='false'] [data-row-actions] {
+  padding-left: 39px;
+}
+
+/* 操作按钮出现时，标题文字不再在竖线上截断，而是延伸到按钮下方，由共享的
+   .rowActions 背景渐变（与行背景同色）把尾部融入背景 */
+.treeRow:hover .nodeLabel,
+.treeRow:focus-within .nodeLabel,
+.treeRowActive .nodeLabel {
+  overflow: visible;
+  text-overflow: clip;
+}
+
+@media (hover: none) {
+  .nodeLabel {
+    overflow: visible;
+    text-overflow: clip;
+  }
 }
 
 .rowChevron {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -187,8 +247,11 @@
   height: 14px;
 }
 
-/* 显示时机与行尾间距来自共享的 sidebarShared.module.css (.rowAction)，尺寸对齐会话项操作按钮 */
+/* 操作区的位置、渐隐背景与显示时机来自共享的 sidebarShared.module.css (.rowActions)；尺寸对齐会话项操作按钮 */
 .rowMore {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 28px;
   height: 28px;
   padding: 0;
@@ -249,6 +312,13 @@
   .sectionActions .iconBtn svg {
     width: 14px;
     height: 14px;
+  }
+
+  .rootGroupLabel {
+    min-height: 29px;
+    padding: 12px 10px 3px;
+    font-size: 14px;
+    line-height: 22px;
   }
 
   .treeRow {

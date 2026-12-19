@@ -54,17 +54,37 @@ public class SessionRepository {
     public void saveMessage(String sessionId, String role, String content, List<?> citations,
                             String thinking, Integer thinkingSeconds, List<?> searchResults,
                             List<?> attachments) {
+        saveMessage(sessionId, role, content, citations, thinking, thinkingSeconds,
+                searchResults, attachments, null);
+    }
+
+    /** 保存消息；agentSteps 为 agent 执行步骤 JSON（刷新后恢复步骤区与网页来源） */
+    public void saveMessage(String sessionId, String role, String content, List<?> citations,
+                            String thinking, Integer thinkingSeconds, List<?> searchResults,
+                            List<?> attachments, List<?> agentSteps) {
         String citationsJson = (citations != null && !citations.isEmpty())
                 ? gson.toJson(citations) : null;
         String searchResultsJson = (searchResults != null && !searchResults.isEmpty())
                 ? gson.toJson(searchResults) : null;
         String attachmentsJson = (attachments != null && !attachments.isEmpty())
                 ? gson.toJson(attachments) : null;
+        String agentStepsJson = (agentSteps != null && !agentSteps.isEmpty())
+                ? gson.toJson(agentSteps) : null;
         jdbc.update(
-                "INSERT INTO messages (session_id, role, content, citations, thinking, thinking_seconds, search_results, attachments) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO messages (session_id, role, content, citations, thinking, thinking_seconds, search_results, attachments, agent_steps) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 sessionId, role, content, citationsJson, thinking, thinkingSeconds,
-                searchResultsJson, attachmentsJson
+                searchResultsJson, attachmentsJson, agentStepsJson
+        );
+    }
+
+    /** 标记会话最近一条 assistant 消息为中断轮（用于刷新后恢复“执行已中断”状态） */
+    public void markLastAssistantInterrupted(String sessionId) {
+        jdbc.update(
+                "UPDATE messages SET interrupted = 1 WHERE id = (" +
+                        "SELECT id FROM messages WHERE session_id = ? AND role = 'assistant' " +
+                        "ORDER BY id DESC LIMIT 1)",
+                sessionId
         );
     }
 
@@ -87,14 +107,38 @@ public class SessionRepository {
     public List<Map<String, Object>> findAllSessions() {
         return jdbc.queryForList(
                 "SELECT s.session_id, s.title, s.message_count, s.created_at, s.last_active_at, " +
+                "s.pinned, s.pinned_at, " +
                 "(SELECT content FROM messages WHERE session_id = s.session_id ORDER BY id DESC LIMIT 1) as last_message " +
-                "FROM sessions s ORDER BY s.last_active_at DESC"
+                "FROM sessions s " +
+                "ORDER BY s.pinned DESC, COALESCE(s.pinned_at, s.last_active_at) DESC, s.last_active_at DESC"
         );
+    }
+
+    /** 批量置顶/取消置顶，返回实际存在并已更新的会话 ID。 */
+    @org.springframework.transaction.annotation.Transactional
+    public List<String> setPinned(List<String> sessionIds, boolean pinned) {
+        if (sessionIds == null || sessionIds.isEmpty()) {
+            return List.of();
+        }
+        List<String> updated = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (String sessionId : sessionIds) {
+            if (sessionId == null || !seen.add(sessionId)) {
+                continue;
+            }
+            int rows = pinned
+                    ? jdbc.update("UPDATE sessions SET pinned = 1, pinned_at = datetime('now') WHERE session_id = ?", sessionId)
+                    : jdbc.update("UPDATE sessions SET pinned = 0, pinned_at = NULL WHERE session_id = ?", sessionId);
+            if (rows > 0) {
+                updated.add(sessionId);
+            }
+        }
+        return updated;
     }
 
     public List<Map<String, Object>> findMessagesBySessionId(String sessionId) {
         return jdbc.queryForList(
-                "SELECT role, content, citations, thinking, thinking_seconds, search_results, attachments, created_at FROM messages " +
+                "SELECT role, content, citations, thinking, thinking_seconds, search_results, attachments, agent_steps, interrupted, created_at FROM messages " +
                 "WHERE session_id = ? ORDER BY id ASC",
                 sessionId
         );

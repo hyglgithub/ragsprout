@@ -1,7 +1,9 @@
 import clsx from 'clsx'
 import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
+import { renameSession } from '../../services/chat/store.js'
 import type { Session } from '../../services/chat/types.js'
+import { EditableTitle } from '../base/EditableTitle.js'
 import { ChatInput } from '../chatInput/ChatInput.js'
 import { MessageList } from '../messages/MessageList.js'
 import { MobileHeader } from './MobileHeader.js'
@@ -26,9 +28,12 @@ export const SessionView = ({
         <MobileHeader title={title} />
       ) : (
         <div className={styles.header}>
-          <div className={clsx(styles.title, siderCollapsed && styles.withCollapsedSider)}>
-            {title}
-          </div>
+          <EditableTitle
+            value={title}
+            ariaLabel={t('sessionItemMenuRenameOption')}
+            className={clsx(siderCollapsed && styles.withCollapsedSider)}
+            onCommit={(next) => renameSession(session.id, next)}
+          />
         </div>
       )}
       <MessageList

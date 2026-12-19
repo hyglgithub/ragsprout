@@ -1,6 +1,8 @@
 import type { TranslationMessage } from '../../i18n/index.js'
 import type { ApiErrorKind } from '../api/client.js'
 import type {
+  AgentStepBlock,
+  AgentWebSourcesBlock,
   ChatModel,
   MessageUsage,
   ServerToolBlock,
@@ -65,7 +67,12 @@ export type TextPart = {
 }
 
 /** 服务端工具调用与结果块按协议原样保存；历史请求只回传 read_link 调用与结果 */
-export type ReplyBlock = ThinkingPart | TextPart | ServerToolBlock
+export type ReplyBlock =
+  | ThinkingPart
+  | TextPart
+  | ServerToolBlock
+  | AgentStepBlock
+  | AgentWebSourcesBlock
 
 /**
  * pending：已发出请求，还没收到事件；streaming：正在接收；
@@ -119,7 +126,12 @@ export type Session = {
 }
 
 /** 会话列表元数据；消息只在打开会话时加载。 */
-export type SessionSummary = Pick<Session, 'id' | 'title' | 'createdAt' | 'updatedAt'>
+export type SessionSummary = Pick<Session, 'id' | 'title' | 'createdAt' | 'updatedAt'> & {
+  /** 是否置顶（置顶会话独立成组展示在列表顶部） */
+  pinned?: boolean
+  /** 置顶时间，用于置顶组内排序 */
+  pinnedAt?: number
+}
 
 /** 显式提取字段，避免将完整会话的消息带进列表。 */
 export const toSessionSummary = (session: SessionSummary): SessionSummary => ({

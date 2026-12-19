@@ -3,6 +3,7 @@ package com.ragsprout.agent.service.document;
 import com.ragsprout.agent.model.ParseResult;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.EncryptedDocumentException;
+import org.apache.poi.sl.usermodel.Placeholder;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.FormulaEvaluator;
@@ -10,6 +11,18 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFGroupShape;
+import org.apache.poi.xslf.usermodel.XSLFNotes;
+import org.apache.poi.xslf.usermodel.XSLFPictureData;
+import org.apache.poi.xslf.usermodel.XSLFPictureShape;
+import org.apache.poi.xslf.usermodel.XSLFShape;
+import org.apache.poi.xslf.usermodel.XSLFSlide;
+import org.apache.poi.xslf.usermodel.XSLFTable;
+import org.apache.poi.xslf.usermodel.XSLFTableCell;
+import org.apache.poi.xslf.usermodel.XSLFTableRow;
+import org.apache.poi.xslf.usermodel.XSLFTextParagraph;
+import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
@@ -19,6 +32,8 @@ import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableCell;
 import org.apache.poi.xwpf.usermodel.XWPFTableRow;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
@@ -27,17 +42,21 @@ import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 结构化文档解析：把表格（xlsx/xls/csv/tsv）与 Word（docx）转换为带标题层级的 Markdown，
- * 让表格切片保留表头、Word 标题参与 Markdown 层级切片。未识别的格式返回 null 交由 Tika。
+ * 结构化文档解析：把表格（xlsx/xls/csv/tsv）、Word（docx）与演示文稿（pptx）转换为带标题层级的 Markdown，
+ * 让表格切片保留表头、标题参与 Markdown 层级切片；图片型幻灯片经 OCR 转为可检索文本。
+ * 未识别的格式返回 null 交由 Tika。
  */
 @Slf4j
 public class StructuredDocumentParser {
@@ -49,6 +68,17 @@ public class StructuredDocumentParser {
     /** 一次解析输出的最大字符数（防止超大表格产生天量切片） */
     static final int MAX_TOTAL_CHARS = 600_000;
     static final int MAX_DOCX_CHARS = 1_000_000;
+    static final int MAX_PPTX_CHARS = 1_000_000;
+
+    private final OcrService ocrService;
+
+    public StructuredDocumentParser() {
+        this(null);
+    }
+
+    public StructuredDocumentParser(OcrService ocrService) {
+        this.ocrService = ocrService;
+    }
 
     private static final Pattern DEFAULT_SHEET_NAME = Pattern.compile("^(sheet|工作表|表)\\s*\\d*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern HEADING_STYLE = Pattern.compile("^(?:heading|标题)\\s*([1-6一二三四五六])$");
@@ -68,6 +98,7 @@ public class StructuredDocumentParser {
             case "xlsx", "xlsm", "xltx", "xltm", "xls" -> parseSpreadsheet(fileName, content);
             case "csv", "tsv" -> parseDelimited(fileName, content, ext);
             case "docx", "docm", "dotx" -> parseDocx(fileName, content);
+            case "pptx", "pptm", "potx", "potm", "ppsx", "ppsm" -> parsePptx(fileName, content);
             case "txt", "text", "md", "markdown", "log" -> parseLegacyText(fileName, content);
             default -> null;
         };
@@ -540,6 +571,290 @@ public class StructuredDocumentParser {
             }
         }
         return rows;
+    }
+
+    // ---------------------------------------------------------------- pptx
+
+    private static final class SlideModel {
+        String title;
+        List<String> blocks = new ArrayList<>();
+        List<String> pictureKeys = new ArrayList<>();
+        String notes;
+    }
+
+    private ParseResult parsePptx(String fileName, byte[] content) {
+        try (XMLSlideShow ppt = new XMLSlideShow(new ByteArrayInputStream(content))) {
+            List<XSLFSlide> slides = ppt.getSlides();
+            if (slides.isEmpty()) {
+                return null;
+            }
+            List<SlideModel> models = new ArrayList<>();
+            Map<String, byte[]> uniqueImages = new LinkedHashMap<>();
+            Set<String> seenImages = new HashSet<>();
+
+            for (XSLFSlide slide : slides) {
+                SlideModel model = new SlideModel();
+                String slideTitle = normalizeInline(slide.getTitle());
+                model.title = slideTitle.isEmpty() ? null : limitTitle(slideTitle);
+                for (XSLFShape shape : slide.getShapes()) {
+                    collectPptxShape(shape, model, seenImages, uniqueImages);
+                }
+                model.notes = extractPptxNotes(slide);
+                models.add(model);
+            }
+
+            Map<String, String> imageTexts = new LinkedHashMap<>();
+            if (ocrService != null && !uniqueImages.isEmpty()) {
+                List<String> keys = new ArrayList<>(uniqueImages.keySet());
+                List<byte[]> images = new ArrayList<>(uniqueImages.values());
+                List<OcrService.OcrResult> results = ocrService.recognizeEmbedded(images,
+                        Math.min(2, ocrService.defaultVisionBudget()));
+                for (int i = 0; i < keys.size() && i < results.size(); i++) {
+                    String text = results.get(i).text() == null ? "" : results.get(i).text().trim();
+                    if (!text.isEmpty()) {
+                        imageTexts.put(keys.get(i), text);
+                    }
+                }
+            }
+
+            StringBuilder body = new StringBuilder();
+            String deckTitle = null;
+            boolean truncated = false;
+            int slideNo = 0;
+            for (SlideModel model : models) {
+                slideNo++;
+                List<String> ocrBlocks = new ArrayList<>();
+                for (String key : model.pictureKeys) {
+                    String text = imageTexts.get(key);
+                    if (text != null && !text.isBlank()) {
+                        ocrBlocks.add(text);
+                    }
+                }
+                String title = model.title;
+                if (title == null && !ocrBlocks.isEmpty()) {
+                    title = firstMeaningfulLine(ocrBlocks.get(0));
+                }
+                if (deckTitle == null && title != null) {
+                    deckTitle = title;
+                }
+                StringBuilder slideMd = new StringBuilder();
+                slideMd.append("## ").append(title != null ? title : "幻灯片 " + slideNo).append("\n");
+                for (String block : model.blocks) {
+                    slideMd.append("\n").append(block).append("\n");
+                }
+                for (String ocr : ocrBlocks) {
+                    slideMd.append("\n图片文字：\n").append(ocr).append("\n");
+                }
+                if (model.notes != null && !model.notes.isBlank()) {
+                    slideMd.append("\n> 备注：").append(model.notes.replace("\n", " ")).append("\n");
+                }
+                if (body.length() + slideMd.length() > MAX_PPTX_CHARS) {
+                    truncated = true;
+                    break;
+                }
+                body.append(slideMd).append("\n");
+            }
+            if (body.length() == 0) {
+                return null;
+            }
+            StringBuilder out = new StringBuilder();
+            if (deckTitle != null) {
+                out.append("# ").append(deckTitle).append("\n\n");
+            }
+            out.append(body.toString().trim());
+            if (truncated) {
+                out.append("\n\n*（文档内容过长，已截断，仅索引前面的部分内容）*");
+            }
+
+            Map<String, String> metadata = new LinkedHashMap<>();
+            metadata.put("parser", "pptx");
+            if (deckTitle != null) {
+                metadata.put("suggestedTitle", deckTitle);
+            }
+            return ParseResult.success("text/markdown", out.toString().trim(), metadata);
+        } catch (EncryptedDocumentException e) {
+            return ParseResult.failure("PPT 文档已加密，无法解析内容");
+        } catch (Exception e) {
+            log.warn("Structured pptx parsing failed for {}, falling back to Tika: {}", fileName, e.getMessage());
+            return null;
+        }
+    }
+
+    private void collectPptxShape(XSLFShape shape, SlideModel model, Set<String> seenImages,
+                                  Map<String, byte[]> uniqueImages) {
+        if (shape instanceof XSLFGroupShape group) {
+            for (XSLFShape child : group.getShapes()) {
+                collectPptxShape(child, model, seenImages, uniqueImages);
+            }
+            return;
+        }
+        if (shape instanceof XSLFTextShape textShape) {
+            Placeholder placeholder = null;
+            try {
+                placeholder = textShape.getPlaceholder();
+            } catch (Exception ignored) {
+                // placeholder lookup is best-effort
+            }
+            if (placeholder == Placeholder.DATETIME || placeholder == Placeholder.SLIDE_NUMBER
+                    || placeholder == Placeholder.FOOTER || placeholder == Placeholder.HEADER) {
+                return;
+            }
+            if (placeholder == Placeholder.TITLE || placeholder == Placeholder.CENTERED_TITLE) {
+                if (model.title == null) {
+                    String title = normalizeInline(textShape.getText());
+                    if (!title.isEmpty()) {
+                        model.title = limitTitle(title);
+                    }
+                }
+                return;
+            }
+            StringBuilder block = new StringBuilder();
+            try {
+                for (XSLFTextParagraph paragraph : textShape.getTextParagraphs()) {
+                    String line = normalizeInline(paragraph.getText());
+                    if (line.isEmpty()) {
+                        continue;
+                    }
+                    boolean bullet = false;
+                    int level = 0;
+                    try {
+                        bullet = paragraph.isBullet();
+                        level = paragraph.getIndentLevel();
+                    } catch (Exception ignored) {
+                        // fall back to plain paragraph
+                    }
+                    if (bullet || level > 0) {
+                        block.append("  ".repeat(Math.min(Math.max(level, 0), 4)))
+                                .append("- ").append(line);
+                    } else {
+                        block.append(line);
+                    }
+                    block.append("\n");
+                }
+            } catch (Exception e) {
+                log.debug("Failed to read pptx text paragraphs: {}", e.getMessage());
+            }
+            String text = block.toString().trim();
+            if (!text.isEmpty()) {
+                model.blocks.add(text);
+            }
+            return;
+        }
+        if (shape instanceof XSLFTable table) {
+            List<List<String>> rows = new ArrayList<>();
+            for (XSLFTableRow row : table.getRows()) {
+                List<String> cells = new ArrayList<>();
+                boolean nonEmpty = false;
+                for (XSLFTableCell cell : row.getCells()) {
+                    String value = escapeCell(cell.getText());
+                    if (!value.isEmpty()) {
+                        nonEmpty = true;
+                    }
+                    cells.add(value);
+                }
+                if (nonEmpty) {
+                    rows.add(cells);
+                }
+            }
+            if (!rows.isEmpty()) {
+                String md = formatTable(rows, MAX_PPTX_CHARS, null, true);
+                if (!md.isEmpty()) {
+                    model.blocks.add(md);
+                }
+            }
+            return;
+        }
+        if (shape instanceof XSLFPictureShape picture) {
+            try {
+                XSLFPictureData data = picture.getPictureData();
+                if (data == null) {
+                    return;
+                }
+                String contentType = data.getContentType() == null ? "" : data.getContentType().toLowerCase(Locale.ROOT);
+                if (!(contentType.contains("png") || contentType.contains("jpeg") || contentType.contains("jpg")
+                        || contentType.contains("bmp") || contentType.contains("gif"))) {
+                    return;
+                }
+                byte[] bytes = data.getData();
+                if (bytes == null || bytes.length == 0) {
+                    return;
+                }
+                BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
+                if (image == null) {
+                    return;
+                }
+                boolean small = image.getWidth() < 160 || image.getHeight() < 100;
+                if (small && bytes.length < 25_000) {
+                    return; // skip icons / logos / bullets
+                }
+                String key = sha256Hex(bytes);
+                if (seenImages.add(key)) {
+                    uniqueImages.put(key, bytes);
+                }
+                model.pictureKeys.add(key);
+            } catch (Exception e) {
+                log.debug("Skipped pptx picture: {}", e.getMessage());
+            }
+        }
+    }
+
+    private static String extractPptxNotes(XSLFSlide slide) {
+        try {
+            XSLFNotes notes = slide.getNotes();
+            if (notes == null) {
+                return null;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (XSLFShape shape : notes.getShapes()) {
+                if (shape instanceof XSLFTextShape textShape) {
+                    String text = normalizeInline(textShape.getText());
+                    if (!text.isEmpty()) {
+                        if (sb.length() > 0) {
+                            sb.append(" ");
+                        }
+                        sb.append(text);
+                    }
+                }
+            }
+            return sb.length() == 0 ? null : sb.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String firstMeaningfulLine(String text) {
+        if (text == null) {
+            return null;
+        }
+        for (String raw : text.split("\n")) {
+            String line = raw.trim().replaceAll("^[#>*\\-\\s]+", "").trim();
+            if (line.length() >= 2 && line.length() <= 60
+                    && line.codePoints().anyMatch(cp -> Character.isLetterOrDigit(cp))) {
+                return line;
+            }
+        }
+        return null;
+    }
+
+    private static String limitTitle(String title) {
+        String t = normalizeInline(title);
+        if (t.isEmpty()) {
+            return null;
+        }
+        return t.length() > 200 ? t.substring(0, 200) : t;
+    }
+
+    private static String sha256Hex(byte[] data) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(data);
+            StringBuilder sb = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(java.util.Arrays.hashCode(data));
+        }
     }
 
     // ---------------------------------------------------------------- legacy text

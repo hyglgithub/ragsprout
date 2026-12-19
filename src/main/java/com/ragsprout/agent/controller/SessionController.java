@@ -33,6 +33,9 @@ public class SessionController {
             session.put("lastTime", row.get("last_active_at"));
             session.put("createdAt", row.get("created_at"));
             session.put("messageCount", row.get("message_count"));
+            Object pinned = row.get("pinned");
+            session.put("pinned", pinned instanceof Number number ? number.intValue() != 0 : Boolean.TRUE.equals(pinned));
+            session.put("pinnedAt", row.get("pinned_at"));
             sessions.add(session);
         }
 
@@ -71,6 +74,15 @@ public class SessionController {
             String attachmentsJson = (String) row.get("attachments");
             if (attachmentsJson != null && !attachmentsJson.isEmpty()) {
                 msg.put("attachments", gson.fromJson(attachmentsJson, List.class));
+            }
+            String agentStepsJson = (String) row.get("agent_steps");
+            if (agentStepsJson != null && !agentStepsJson.isEmpty()) {
+                msg.put("agentSteps", gson.fromJson(agentStepsJson, List.class));
+            }
+            Object interrupted = row.get("interrupted");
+            if (interrupted instanceof Number number ? number.intValue() != 0
+                    : Boolean.TRUE.equals(interrupted)) {
+                msg.put("interrupted", true);
             }
             messages.add(msg);
         }
@@ -122,6 +134,24 @@ public class SessionController {
         return ResponseEntity.ok(Map.of("status", "ok"));
     }
 
+    @PostMapping("/batch-pin")
+    @Operation(summary = "Pin or unpin sessions")
+    public ResponseEntity<Map<String, Object>> pinSessions(@RequestBody PinRequest request) {
+        if (request.getSessionIds() == null || request.getSessionIds().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "sessionIds is required"));
+        }
+        boolean pinned = Boolean.TRUE.equals(request.getPinned());
+        List<String> updated = sessionRepository.setPinned(request.getSessionIds(), pinned);
+        List<Map<String, Object>> sessions = new ArrayList<>();
+        for (String id : updated) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("sessionId", id);
+            item.put("pinned", pinned);
+            sessions.add(item);
+        }
+        return ResponseEntity.ok(Map.of("sessions", sessions, "pinned", pinned));
+    }
+
     @DeleteMapping("/{sessionId}")
     @Operation(summary = "Delete a session")
     public ResponseEntity<Map<String, String>> deleteSession(@PathVariable String sessionId) {
@@ -133,5 +163,11 @@ public class SessionController {
     @lombok.Data
     public static class RenameRequest {
         private String title;
+    }
+
+    @lombok.Data
+    public static class PinRequest {
+        private List<String> sessionIds;
+        private Boolean pinned;
     }
 }

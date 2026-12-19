@@ -66,12 +66,17 @@ public class IntentClassifier {
             用户最新消息：%s
             """;
 
+    /** 短问候快速路径判定（不调用 LLM） */
+    public static boolean isGreetingFastPath(String query) {
+        return query != null && query.length() <= 6 && CHITCHAT_KEYWORDS.contains(query.trim());
+    }
+
     public IntentResult classify(List<ChatMessage> history, String query) {
         if (!config.isEnabled()) {
             return new IntentResult(INTENT_KNOWLEDGE, 1.0);
         }
 
-        if (query != null && query.length() <= 6 && CHITCHAT_KEYWORDS.contains(query.trim())) {
+        if (isGreetingFastPath(query)) {
             log.debug("Intent classified by rules: chitchat (query='{}')", query);
             return new IntentResult(INTENT_CHITCHAT, 0.99);
         }

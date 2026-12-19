@@ -1,3 +1,4 @@
+import clsx from 'clsx'
 import {
   useEffect,
   useRef,
@@ -7,10 +8,10 @@ import {
 import { useTranslate } from '../../i18n/index.js'
 import { searchKnowledgeDocuments, type KnowledgeSearchHit } from '../../services/api/knowledge.js'
 import { errorMessage } from '../../services/api/errors.js'
-import { Modal } from '../base/Modal.js'
-import { IconCloseOutline16, IconFileText16, IconSearchOutline16 } from '../base/icons.js'
+import { IconFileText16, IconLoadingOutline16, IconSearchWarningOutline16 } from '../base/icons.js'
 import { highlightMatch } from '../base/highlight.js'
-import styles from './SearchDialog.module.css'
+import { SearchModal } from '../search/SearchModal.js'
+import searchStyles from '../search/SearchModal.module.css'
 
 /** 搜索命中预览来自分块原文，去掉 Markdown 标记后再展示 */
 const cleanSnippet = (text: string) =>
@@ -34,7 +35,7 @@ export const SearchDialog = ({
   const t = useTranslate()
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<KnowledgeSearchHit[] | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -105,79 +106,71 @@ export const SearchDialog = ({
   }
 
   return (
-    <Modal
-      title={t('knowledgeSearch')}
-      className={styles.dialog}
-      closable
+    <SearchModal
+      placeholder={t('knowledgeSearchPlaceholder')}
+      query={query}
+      onQueryChange={setQuery}
       onClose={onClose}
+      inputRef={inputRef}
+      onKeyDown={handleKeyDown}
+      showBody={query.trim().length > 0}
     >
-      <div className={styles.searchBar} onKeyDown={handleKeyDown}>
-        <IconSearchOutline16 />
-        <input
-          ref={inputRef}
-          className={styles.searchInput}
-          type="search"
-          value={query}
-          placeholder={t('knowledgeSearchPlaceholder')}
-          autoComplete="off"
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        {query ? (
-          <button
-            type="button"
-            className={styles.searchClear}
-            aria-label={t('close')}
-            onClick={() => {
-              setQuery('')
-              inputRef.current?.focus()
-            }}
-          >
-            <IconCloseOutline16 />
-          </button>
-        ) : null}
-      </div>
-      <div className={styles.results} role="listbox">
-        {!query.trim() ? (
-          <div className={styles.placeholder}>{t('knowledgeSearchHint')}</div>
-        ) : loading && results === null ? (
-          <div className={styles.placeholder}>{t('loading')}</div>
-        ) : error ? (
-          <div className={styles.error}>{error}</div>
-        ) : results && results.length === 0 ? (
-          <div className={styles.placeholder}>{t('knowledgeSearchNoResult')}</div>
-        ) : results ? (
-          results.map((item, index) => (
+      {error ? (
+        <div className={clsx(searchStyles.empty, searchStyles.emptyError)}>
+          <span>{error}</span>
+        </div>
+      ) : results && results.length === 0 ? (
+        <div className={searchStyles.empty}>
+          <span className={searchStyles.emptyIcon}>
+            <IconSearchWarningOutline16 />
+          </span>
+          <span>{t('knowledgeSearchNoResult')}</span>
+        </div>
+      ) : results ? (
+        <div className={searchStyles.scroll}>
+          {results.map((item, index) => (
             <button
               key={item.docId}
               type="button"
               role="option"
               aria-selected={index === activeIndex}
-              className={`${styles.result} ${index === activeIndex ? styles.resultActive : ''}`}
+              className={clsx(
+                searchStyles.row,
+                index === activeIndex && searchStyles.rowActive
+              )}
               onMouseEnter={() => setActiveIndex(index)}
               onClick={() => choose(item)}
             >
-              <span className={styles.resultIcon}>
+              <span className={searchStyles.rowIcon}>
                 <IconFileText16 />
               </span>
-              <span className={styles.resultBody}>
-                <span className={styles.resultName}>
-                  <span className={styles.resultTitleText}>
-                    {highlightMatch(item.name, query, styles.mark)}
+              <span className={searchStyles.rowBody}>
+                <span className={searchStyles.rowLine}>
+                  <span className={searchStyles.rowTitle}>
+                    {highlightMatch(item.name, query, searchStyles.markTitle)}
                   </span>
-                  <span className={styles.resultTag}>
+                  <span className={searchStyles.rowMeta}>
                     {item.matchedIn === 'title'
                       ? t('knowledgeSearchTitleHit')
                       : t('knowledgeSearchContentHit')}
                   </span>
                 </span>
-                <span className={styles.resultSnippet}>
-                  {highlightMatch(cleanSnippet(item.snippet), query, styles.mark)}
-                </span>
+                {cleanSnippet(item.snippet) ? (
+                  <span className={searchStyles.rowSnippet}>
+                    {highlightMatch(cleanSnippet(item.snippet), query, searchStyles.markSnippet)}
+                  </span>
+                ) : null}
               </span>
             </button>
-          ))
-        ) : null}
-      </div>
-    </Modal>
+          ))}
+        </div>
+      ) : (
+        <div className={searchStyles.empty}>
+          <span className={searchStyles.spinner}>
+            <IconLoadingOutline16 />
+          </span>
+        </div>
+      )}
+    </SearchModal>
   )
 }

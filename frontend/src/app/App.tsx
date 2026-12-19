@@ -122,7 +122,7 @@ export const App = () => {
           {knowledgeOpen ? (
             <>
               {siderCollapsed ? <CollapsedSider /> : null}
-              <KnowledgePage />
+              <KnowledgePage siderCollapsed={siderCollapsed} />
             </>
           ) : (
             <>

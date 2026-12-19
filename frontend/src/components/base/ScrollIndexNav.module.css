@@ -1,0 +1,212 @@
+.nav {
+  position: fixed;
+  top: 50%;
+  right: 16px;
+  z-index: 5;
+  width: 34px;
+  max-height: calc(100vh - 120px);
+  border-radius: 8px;
+  transform: translateY(-50%);
+  transition: 0.2s;
+}
+
+/* 收起时的半透明胶囊底 */
+.pill {
+  position: absolute;
+  inset: 4px 0;
+  z-index: -1;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 80%, transparent);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+.panel {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 240px;
+  overflow: hidden;
+  border-radius: 16px;
+  background-color: transparent;
+  box-shadow: none;
+  pointer-events: none;
+  transition:
+    background-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.nav:hover .panel,
+.nav:has(:focus-visible) .panel {
+  background-color: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-shadow-lv3);
+  pointer-events: auto;
+}
+
+/* 列表可滚动时，上下渐隐提示还有内容 */
+.panelFaded::before,
+.panelFaded::after {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  height: 32px;
+  opacity: 0;
+  pointer-events: none;
+  content: '';
+  transition: opacity 0.2s;
+}
+
+.panelFaded::before {
+  top: 0;
+  background: linear-gradient(
+    to bottom,
+    var(--dsw-alias-bg-layer-2) 20.19%,
+    transparent 100%
+  );
+}
+
+.panelFaded::after {
+  bottom: 0;
+  background: linear-gradient(
+    to top,
+    var(--dsw-alias-bg-layer-2) 20.19%,
+    transparent 100%
+  );
+}
+
+.nav:hover .panelFaded::before,
+.nav:hover .panelFaded::after,
+.nav:has(:focus-visible) .panelFaded::before,
+.nav:has(:focus-visible) .panelFaded::after {
+  opacity: 1;
+}
+
+/* 保留 6px 滚动条槽位，刻度在收起与展开状态始终上下对齐 */
+.list {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 15px 0 15px 24px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  scrollbar-gutter: stable;
+}
+
+.list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.list::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: transparent;
+}
+
+.nav:hover .list,
+.nav:has(:focus-visible) .list {
+  scrollbar-color: var(--scroll-color) transparent;
+}
+
+.nav:hover .list::-webkit-scrollbar-thumb,
+.nav:has(:focus-visible) .list::-webkit-scrollbar-thumb {
+  background: var(--scroll-color);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  margin: 0;
+  padding: 0 1px 0 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.title {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: 12px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.branch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 13px;
+  margin-right: 4px;
+  padding: 1.5px 4px;
+  border-radius: 8px;
+  background: var(--dsw-alias-markdown-tag);
+  color: var(--dsw-alias-label-caption);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 10px;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.nav:hover .title,
+.nav:hover .branch,
+.nav:has(:focus-visible) .title,
+.nav:has(:focus-visible) .branch {
+  opacity: 1;
+}
+
+.item:hover .title {
+  color: var(--dsw-alias-label-primary);
+}
+
+.itemActive .title,
+.itemActive:hover .title {
+  color: var(--dsw-alias-brand-text);
+  font-weight: 500;
+}
+
+.tickWrap {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 20px;
+}
+
+/* 刻度不做颜色/大小过渡：中间刻度在连续切换时保持常亮，不出现新旧两个刻度同时亮起 */
+.tick {
+  width: 8px;
+  height: 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 16%, transparent);
+}
+
+.item:hover .tick {
+  background: var(--dsw-alias-label-primary);
+}
+
+.itemActive .tick,
+.itemActive:hover .tick {
+  background: var(--dsw-alias-brand-text);
+  transform: scale(1.5);
+}

@@ -120,6 +120,44 @@ export type ServerToolBlock =
   | WebSearchToolResultBlock
   | WebFetchToolResultBlock
 
+// ---------- Agent 执行步骤（RagSprout 后端 step 事件） ----------
+
+/** 网页来源（联网搜索 / 网页抓取），不参与知识库 [n] 引用 */
+export type AgentWebSource = {
+  title: string
+  url: string
+  siteName?: string | null
+  date?: string | null
+  snippet?: string | null
+  siteIcon?: string | null
+}
+
+export type AgentStepStatus = 'running' | 'success' | 'error'
+
+/** 一步工具调用：running → success / error；同一 toolCallId 的更新会替换旧块 */
+export type AgentStepBlock = {
+  type: 'agent_step'
+  stepIndex: number
+  toolCallId: string
+  tool: string
+  argsSummary?: string | null
+  args?: Record<string, unknown> | null
+  status: AgentStepStatus
+  summary?: string | null
+  hits?: number | null
+  hitSources?: string[] | null
+  results?: AgentWebSource[] | null
+  error?: string | null
+  durationMs?: number | null
+  reasoning?: string | null
+}
+
+/** done.webSources 适配块：最终回答完成后合并去重的网页来源（不参与时间线/正文） */
+export type AgentWebSourcesBlock = {
+  type: 'agent_web_sources'
+  sources: AgentWebSource[]
+}
+
 /** 用于识别客户端工具调用的内容块类型 */
 export type ToolUseBlock = { type: 'tool_use'; id: string; name: string; input: unknown }
 
@@ -232,6 +270,8 @@ export type MessageStreamEvent =
   | { type: 'content_block_start'; index: number; content_block: OutputBlockStart }
   | { type: 'content_block_delta'; index: number; delta: ContentBlockDelta }
   | { type: 'content_block_stop'; index: number }
+  | { type: 'agent_step'; step: AgentStepBlock }
+  | { type: 'agent_web_sources'; sources: AgentWebSource[] }
   | {
       type: 'message_delta'
       /** title 仅在开启标题且生成成功时出现；stop_details 仅在 refusal 时出现 */

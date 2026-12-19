@@ -103,7 +103,7 @@ public class ImageRecognitionService {
         return title;
     }
 
-    private String toDataUrl(byte[] content, String fileName) {
+    static String toDataUrl(byte[] content, String fileName) {
         String originalMime = detectMime(fileName, content);
         try {
             BufferedImage image = ImageIO.read(new ByteArrayInputStream(content));

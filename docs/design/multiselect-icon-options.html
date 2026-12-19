@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>侧边栏多选图标 · 替换方案</title>
+<style>
+  :root {
+    --page: #f3f4f6;
+    --card: #ffffff;
+    --sidebar: #f8f9fb;
+    --text: #17191c;
+    --text-2: #5f6670;
+    --muted: #8b929c;
+    --border: rgba(0, 0, 0, 0.08);
+    --border-soft: rgba(0, 0, 0, 0.05);
+    --hover: rgba(0, 0, 0, 0.055);
+    --accent: #4d6bfe;
+    --accent-soft: rgba(77, 107, 254, 0.1);
+    --active-row: rgba(77, 107, 254, 0.09);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.04);
+  }
+  html.dark {
+    --page: #111113;
+    --card: #1c1c1f;
+    --sidebar: #17171a;
+    --text: #eceef1;
+    --text-2: #a8adb5;
+    --muted: #7b818b;
+    --border: rgba(255, 255, 255, 0.11);
+    --border-soft: rgba(255, 255, 255, 0.07);
+    --hover: rgba(255, 255, 255, 0.08);
+    --accent: #8195ff;
+    --accent-soft: rgba(129, 149, 255, 0.14);
+    --active-row: rgba(129, 149, 255, 0.14);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 32px 28px 64px; }
+  header.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
+  h1 { margin: 0 0 6px; font-size: 22px; line-height: 30px; font-weight: 650; letter-spacing: -0.01em; }
+  .sub { margin: 0; font-size: 13px; line-height: 20px; color: var(--text-2); max-width: 640px; }
+  .top-tools { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .seg {
+    display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px;
+    background: var(--card); border: 1px solid var(--border);
+  }
+  .seg button {
+    border: none; background: transparent; color: var(--text-2); font: inherit; font-size: 12px;
+    padding: 5px 10px; border-radius: 7px; cursor: pointer;
+  }
+  .seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .chosen {
+    height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 10px;
+    background: var(--card); border: 1px solid var(--border); font-size: 12px; color: var(--text-2);
+    white-space: nowrap;
+  }
+  .chosen b { color: var(--accent); margin-left: 4px; }
+
+  .current {
+    display: flex; align-items: center; gap: 16px; padding: 14px 16px; margin-bottom: 18px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow);
+  }
+  .current .ic-box {
+    width: 44px; height: 44px; border-radius: 12px; background: var(--sidebar);
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .current .ic-box svg { width: 24px; height: 24px; }
+  .current h2 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
+  .current p { margin: 0; font-size: 12px; line-height: 18px; color: var(--text-2); }
+  .current .actual { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .actual-label { font-size: 11px; color: var(--muted); }
+
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 840px) { .grid { grid-template-columns: 1fr; } .top { flex-wrap: wrap; } }
+
+  .option {
+    position: relative; background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 16px; box-shadow: var(--shadow); cursor: pointer; outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  }
+  .option:hover { border-color: rgba(77, 107, 254, 0.35); }
+  .option:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+  .option.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
+
+  .opt-head { display: flex; align-items: flex-start; gap: 10px; }
+  .key {
+    flex-shrink: 0; width: 22px; height: 22px; border-radius: 7px; display: inline-flex;
+    align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
+    background: var(--accent-soft); color: var(--accent); margin-top: 1px;
+  }
+  .opt-title { min-width: 0; }
+  .opt-title h3 { margin: 0 0 2px; font-size: 13px; line-height: 20px; font-weight: 600; }
+  .opt-title p { margin: 0; font-size: 12px; line-height: 18px; color: var(--text-2); }
+  .radio {
+    margin-left: auto; flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%;
+    border: 1.5px solid var(--border); display: inline-flex; align-items: center; justify-content: center;
+    color: transparent; transition: all 0.15s ease;
+  }
+  .option.selected .radio { border-color: var(--accent); background: var(--accent); color: #fff; }
+
+  .preview {
+    display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 14px; align-items: center;
+    margin-top: 14px; padding: 14px; border-radius: 12px; background: var(--sidebar);
+    border: 1px solid var(--border-soft);
+  }
+  .zoom { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .zoom .circle {
+    width: 48px; height: 48px; border-radius: 50%; background: var(--hover);
+    display: inline-flex; align-items: center; justify-content: center; color: var(--text);
+  }
+  .zoom .circle svg { width: 26px; height: 26px; }
+  .zoom span { font-size: 10px; color: var(--muted); letter-spacing: 0.04em; }
+
+  .contexts { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .ctx-label { font-size: 10px; color: var(--muted); margin-bottom: 4px; letter-spacing: 0.02em; }
+  .mock {
+    background: var(--card); border: 1px solid var(--border-soft); border-radius: 10px;
+    overflow: hidden; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  }
+  .mock-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 8px 0 10px; }
+  .mock-row + .mock-row { border-top: 1px solid var(--border-soft); }
+  .mock-row .label { font-size: 11px; color: var(--muted); }
+  .mock-row .item-text { font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mock-row.active { background: var(--active-row); }
+  .mock-row.active .item-text { color: var(--accent); font-weight: 500; }
+  .row-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+  .row-actions .static-ic {
+    width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+    color: var(--muted); border-radius: 50%;
+  }
+  .row-actions .static-ic svg { width: 14px; height: 14px; }
+  .icon-slot {
+    width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 50%; color: var(--text-2); flex-shrink: 0;
+  }
+  .icon-slot svg { width: 14px; height: 14px; display: block; }
+  .icon-slot.hover { background: var(--hover); color: var(--text); }
+
+  .opt-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+  .foot-note { font-size: 11px; color: var(--muted); line-height: 16px; }
+  .copy {
+    border: 1px solid var(--border); background: transparent; color: var(--text-2); font: inherit;
+    font-size: 11px; padding: 5px 9px; border-radius: 7px; cursor: pointer; flex-shrink: 0;
+  }
+  .copy:hover { background: var(--hover); color: var(--text); }
+
+  .footer-tip {
+    margin-top: 22px; font-size: 12px; line-height: 20px; color: var(--muted); text-align: center;
+  }
+  .footer-tip b { color: var(--text-2); font-weight: 600; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 12px);
+    background: #1f1f22; color: #fff; font-size: 12px; padding: 8px 14px; border-radius: 999px;
+    opacity: 0; pointer-events: none; transition: all 0.2s ease; z-index: 20;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>侧边栏多选图标 · 替换方案</h1>
+      <p class="sub">用于「会话分组标题右侧」与「知识库目录工具栏」的多选入口。图标统一为 16px 线性风格（实际显示 14px，1.75 描边），下方同时展示放大图与真实场景。</p>
+    </div>
+    <div class="top-tools">
+      <div class="chosen">已选方案<b id="chosenKey">—</b></div>
+      <div class="seg" role="group" aria-label="主题">
+        <button type="button" class="on" data-theme="light">浅色</button>
+        <button type="button" data-theme="dark">深色</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="current">
+    <span class="ic-box" id="currentIcon"></span>
+    <div>
+      <h2>当前方案 · 列表 + 勾选</h2>
+      <p>左侧两条方框 + 右侧横线，第三行是勾选。实际 14px 下容易读成「待办清单 / 列表勾选」，和「批量多选」的语义不够直接。</p>
+    </div>
+    <div class="actual">
+      <span class="actual-label">实际尺寸</span>
+      <span class="icon-slot" id="currentActual"></span>
+      <span class="icon-slot hover" id="currentHover"></span>
+    </div>
+  </section>
+
+  <div class="grid" id="grid"></div>
+
+  <p class="footer-tip">点击卡片可标记方案；按 <b>A–F</b> 告诉我选中的图标即可应用到聊天与知识库侧边栏。</p>
+</div>
+<div class="toast" id="toast">已复制 SVG</div>
+
+<script>
+  const svgOpen = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">';
+  const icon = (paths) => svgOpen + paths + '</svg>';
+
+  const icons = {
+    current: icon(`
+      <rect x="3" y="3.5" width="4" height="4" rx="1"/><path d="M10 5.5h11"/>
+      <rect x="3" y="10" width="4" height="4" rx="1"/><path d="M10 12h11"/>
+      <path d="m3.6 18.4 1.8 1.8 3.2-3.6"/><path d="M10 18.5h11"/>`),
+    arrow: icon(`<path d="m9 18 6-6-6-6"/>`),
+    locate: icon(`<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>`),
+    folderPlus: icon(`<path d="M3.5 7.5a2 2 0 0 1 2-2h3.2l2 2h7.8a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 10.5v6M9 13.5h6"/>`)
+  };
+
+  const options = [
+    {
+      key: 'A', name: '双复选框', desc: '对角两个复选框，一个已勾选一个为空，直接表达“多选”。',
+      tip: '推荐：语义最直白，和列表里的多选复选框样式一致',
+      svg: icon(`<rect x="3.5" y="3.5" width="9" height="9" rx="2.2"/><path d="m6 8 1.8 1.8L10 7"/><rect x="12" y="12" width="8.5" height="8.5" rx="2.2"/>`)
+    },
+    {
+      key: 'B', name: '叠层勾选', desc: '两个圆角方块前后叠放，前面的方框带对勾，表示“在多项中选中”。',
+      tip: '层次更丰富，和「复制 / 批量」类图标接近',
+      svg: icon(`<path d="M9.5 3.5h7.5A3 3 0 0 1 20 6.5v7.5"/><rect x="4" y="7" width="13" height="13" rx="3"/><path d="m8 13.5 2 2 3.5-4"/>`)
+    },
+    {
+      key: 'C', name: '虚线选框', desc: '虚线圆角框 + 对勾，强调“框选一批内容”。',
+      tip: '多选感强，但虚线在 14px 下略碎',
+      svg: icon(`<rect x="3.5" y="3.5" width="17" height="17" rx="3" stroke-dasharray="3 2.6"/><path d="m8 12 2.6 2.6L16 9"/>`)
+    },
+    {
+      key: 'D', name: '方框大勾', desc: '单个加粗复选框 + 大对勾，最简洁常规的选中符号。',
+      tip: '识别最快，但更接近“勾选/完成”，多选意味稍弱',
+      svg: icon(`<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="m7.5 12 3 3 6-6.5"/>`)
+    },
+    {
+      key: 'E', name: '双对勾', desc: '两个错位排列的对勾，表达“批量勾选多项”。',
+      tip: '轻量、无边框，适合工具栏紧凑场景；可能被读成“全部完成”',
+      svg: icon(`<path d="M18.5 5.5 7 17l-5-5"/><path d="m21.5 10.5-7 7-1.5-1.5"/>`)
+    },
+    {
+      key: 'F', name: '复选清单', desc: '两行复选框 + 横线，保留清单结构但把左侧改成真正复选框。',
+      tip: '与当前方案最接近，迁移成本最低，但 14px 下细节偏多',
+      svg: icon(`<rect x="3.5" y="4" width="6.5" height="6.5" rx="1.8"/><path d="M13.5 7.2h7"/><rect x="3.5" y="13.5" width="6.5" height="6.5" rx="1.8"/><path d="m5.7 16.8 1.5 1.5 2.7-3"/><path d="M13.5 16.8h7"/>`)
+    }
+  ];
+
+  const currentIconEl = document.getElementById('currentIcon');
+  currentIconEl.innerHTML = icons.current;
+  document.getElementById('currentActual').innerHTML = icons.current;
+  document.getElementById('currentHover').innerHTML = icons.current;
+
+  const grid = document.getElementById('grid');
+  let chosen = null;
+
+  const renderCard = (o) => {
+    const card = document.createElement('article');
+    card.className = 'option';
+    card.tabIndex = 0;
+    card.dataset.key = o.key;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', `方案 ${o.key}：${o.name}`);
+
+    const chatMock = `
+      <div class="mock">
+        <div class="mock-row">
+          <span class="label">今天</span>
+          <span class="icon-slot">${o.svg}</span>
+        </div>
+        <div class="mock-row active">
+          <span class="item-text">Claude 会话中并行提问</span>
+          <span class="row-actions">
+            <span class="static-ic">${icon('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>')}</span>
+          </span>
+        </div>
+      </div>`;
+    const kbMock = `
+      <div class="mock">
+        <div class="mock-row">
+          <span class="label">目录</span>
+          <span class="row-actions">
+            <span class="static-ic">${icons.arrow}</span>
+            <span class="static-ic">${icons.locate}</span>
+            <span class="static-ic">${icons.folderPlus}</span>
+            <span class="icon-slot hover">${o.svg}</span>
+          </span>
+        </div>
+        <div class="mock-row active">
+          <span class="item-text">损坏样本.pdf</span>
+          <span class="row-actions">
+            <span class="static-ic">${icon('<path d="M4 7l8-4 8 4-8 4z"/><path d="M4 12l8 4 8-4M4 17l8 4 8-4"/>')}</span>
+            <span class="static-ic">${icon('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>')}</span>
+          </span>
+        </div>
+      </div>`;
+
+    card.innerHTML = `
+      <div class="opt-head">
+        <span class="key">${o.key}</span>
+        <div class="opt-title">
+          <h3>${o.name}</h3>
+          <p>${o.desc}</p>
+        </div>
+        <span class="radio" aria-hidden="true">
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2.5 6.2 5 8.6 9.5 3.6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div class="preview">
+        <div class="zoom">
+          <span class="circle">${o.svg}</span>
+          <span>放大预览</span>
+        </div>
+        <div class="contexts">
+          <div>
+            <div class="ctx-label">会话分组标题（默认态）</div>
+            ${chatMock}
+          </div>
+          <div>
+            <div class="ctx-label">知识库目录工具栏（悬停态）</div>
+            ${kbMock}
+          </div>
+        </div>
+      </div>
+      <div class="opt-foot">
+        <span class="foot-note">${o.tip}</span>
+        <button type="button" class="copy" data-key="${o.key}">复制 SVG</button>
+      </div>`;
+
+    const select = () => {
+      document.querySelectorAll('.option').forEach((el) => {
+        el.classList.toggle('selected', el === card);
+        el.setAttribute('aria-pressed', String(el === card));
+      });
+      chosen = o.key;
+      document.getElementById('chosenKey').textContent = `${o.key} · ${o.name}`;
+    };
+
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.copy')) return;
+      select();
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        select();
+      }
+    });
+    card.querySelector('.copy').addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(o.svg.replace(/\s+/g, ' ').trim());
+        showToast();
+      } catch {
+        showToast('复制失败，请手动复制页面中的 SVG');
+      }
+    });
+    return card;
+  };
+
+  options.forEach((o) => grid.appendChild(renderCard(o)));
+
+  let toastTimer = null;
+  const toastEl = document.getElementById('toast');
+  const showToast = (text = '已复制 SVG') => {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1500);
+  };
+
+  document.querySelectorAll('.seg button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dark = btn.dataset.theme === 'dark';
+      document.documentElement.classList.toggle('dark', dark);
+      document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b === btn));
+    });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const key = e.key.toUpperCase();
+    const card = document.querySelector(`.option[data-key="${key}"]`);
+    if (card) card.click();
+  });
+</script>
+</body>
+</html>

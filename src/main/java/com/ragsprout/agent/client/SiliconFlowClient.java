@@ -340,6 +340,251 @@ public class SiliconFlowClient {
         executeStreamRequest("streamChatWithMessages", requestBody, callback);
     }
 
+    /** 流式工具调用的增量回调（content / reasoning）；工具调用分片在返回结果中汇总 */
+    public interface ToolStreamCallback {
+        default void onContentDelta(String token) {
+        }
+
+        default void onThinkingDelta(String thinking) {
+        }
+
+        /** 收到任意 tool_calls 分片时回调，供编排层区分工具轮与最终回答轮 */
+        default void onToolCallDelta() {
+        }
+    }
+
+    /**
+     * 多轮 agent 使用的流式请求：带上 tools，增量累积 delta.tool_calls（按 index 拼接
+     * id / function.name / function.arguments 分片），同时流式回调正文与思考增量。
+     * 仅在尚未输出任何 content/thinking/tool_calls 之前对瞬时故障自动重试。
+     */
+    public ToolStreamResult streamChatWithTools(String systemPrompt, List<JsonObject> messages,
+                                                JsonArray tools, String model, boolean enableThinking,
+                                                ToolStreamCallback callback) {
+        JsonObject requestBody = new JsonObject();
+        requestBody.addProperty("model", model != null ? model : config.getChatModel());
+        requestBody.addProperty("temperature", 0.1);
+        requestBody.addProperty("max_tokens",
+                enableThinking ? config.getThinkingMaxTokens() : config.getStreamMaxTokens());
+        requestBody.addProperty("stream", true);
+        requestBody.addProperty("enable_thinking", enableThinking);
+        requestBody.add("stream_options", gson.toJsonTree(java.util.Map.of("include_usage", true)));
+
+        JsonArray messagesArray = new JsonArray();
+        if (systemPrompt != null && !systemPrompt.isEmpty()) {
+            JsonObject sysMsg = new JsonObject();
+            sysMsg.addProperty("role", "system");
+            sysMsg.addProperty("content", systemPrompt);
+            messagesArray.add(sysMsg);
+        }
+        for (JsonObject msg : messages) {
+            messagesArray.add(msg);
+        }
+        requestBody.add("messages", messagesArray);
+        if (tools != null && !tools.isEmpty()) {
+            requestBody.add("tools", tools);
+            requestBody.addProperty("tool_choice", "auto");
+        }
+
+        long baseDelay = config.getRetryBaseDelayMs() > 0
+                ? config.getRetryBaseDelayMs() : BASE_DELAY_MS;
+        ToolStreamResult result = null;
+        for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+            result = streamWithToolsOnce(requestBody, callback);
+            if (result.getError() == null) {
+                return result;
+            }
+            boolean canRetry = !result.isEmitted() && result.isRetryable() && attempt < MAX_RETRIES;
+            if (!canRetry) {
+                return result;
+            }
+            long delay = baseDelay * (long) Math.pow(2, attempt);
+            String errorMessage = result.getError() != null ? result.getError().getMessage() : null;
+            if (errorMessage != null && (errorMessage.contains("HTTP 429")
+                    || (errorMessage.contains("HTTP 503") && errorMessage.contains("too busy")))) {
+                // 429/503 too busy 为服务端限流或过载（Qwen/DeepSeek 常见），给更长退避窗口（10s/20s/40s）
+                delay = Math.max(delay, 10000L * (1L << attempt));
+                if (errorMessage.contains("RPM limit")) {
+                    // RPM 按分钟窗口计数，短退避会重复撞限流并继续消耗配额，至少等待一个完整窗口
+                    delay = Math.max(delay, 61000L);
+                }
+            }
+            log.warn("streamChatWithTools failed (attempt {}/{}), retrying in {}ms: {}",
+                    attempt + 1, MAX_RETRIES + 1, delay, result.getError().getMessage());
+            try {
+                Thread.sleep(delay);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                return result;
+            }
+        }
+        return result;
+    }
+
+    private ToolStreamResult streamWithToolsOnce(JsonObject requestBody, ToolStreamCallback callback) {
+        ToolStreamResult result = new ToolStreamResult();
+        StringBuilder content = new StringBuilder();
+        StringBuilder reasoning = new StringBuilder();
+        java.util.Map<Integer, ToolCallAccumulator> accumulators = new java.util.TreeMap<>();
+
+        Request request = new Request.Builder()
+                .url(config.getBaseUrl() + "/chat/completions")
+                .addHeader("Authorization", "Bearer " + config.getApiKey())
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Accept", "text/event-stream")
+                .post(RequestBody.create(gson.toJson(requestBody), MediaType.parse("application/json")))
+                .build();
+
+        try (Response response = streamClient.newCall(request).execute()) {
+            if (!response.isSuccessful()) {
+                String errorBody = response.body() != null ? response.body().string() : "no body";
+                String message = "Chat API failed: HTTP " + response.code() + " - " + errorBody;
+                RagException.GenerationException error = new RagException.GenerationException(
+                        message, isRetryableStatus(response.code()));
+                result.setError(error);
+                result.setRetryable(isRetryableStatus(response.code()));
+                return result;
+            }
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(response.body().byteStream(), StandardCharsets.UTF_8));
+            String line;
+            boolean streamDone = false;
+            while ((line = reader.readLine()) != null) {
+                if (line.isEmpty() || line.startsWith(":")) continue;
+                if (!line.startsWith("data:")) continue;
+                String data = line.substring(5);
+                if (data.startsWith(" ")) data = data.substring(1);
+                if ("[DONE]".equals(data)) {
+                    streamDone = true;
+                    break;
+                }
+                try {
+                    JsonObject chunk = gson.fromJson(data, JsonObject.class);
+                    JsonArray choices = chunk.getAsJsonArray("choices");
+                    if (choices != null && !choices.isEmpty()) {
+                        JsonObject choice = choices.get(0).getAsJsonObject();
+                        JsonObject delta = choice.has("delta") && choice.get("delta").isJsonObject()
+                                ? choice.getAsJsonObject("delta") : null;
+                        if (delta != null) {
+                            if (delta.has("reasoning_content") && !delta.get("reasoning_content").isJsonNull()) {
+                                String thinking = delta.get("reasoning_content").getAsString();
+                                if (!thinking.isEmpty()) {
+                                    result.setEmitted(true);
+                                    reasoning.append(thinking);
+                                    callback.onThinkingDelta(thinking);
+                                }
+                            }
+                            if (delta.has("content") && !delta.get("content").isJsonNull()) {
+                                String token = delta.get("content").getAsString();
+                                if (!token.isEmpty()) {
+                                    result.setEmitted(true);
+                                    content.append(token);
+                                    callback.onContentDelta(token);
+                                }
+                            }
+                            if (delta.has("tool_calls") && delta.get("tool_calls").isJsonArray()) {
+                                JsonArray toolCalls = delta.getAsJsonArray("tool_calls");
+                                if (toolCalls.size() > 0) {
+                                    callback.onToolCallDelta();
+                                }
+                                for (int i = 0; i < toolCalls.size(); i++) {
+                                    JsonObject tc = toolCalls.get(i).getAsJsonObject();
+                                    int index = tc.has("index") && !tc.get("index").isJsonNull()
+                                            ? tc.get("index").getAsInt() : i;
+                                    ToolCallAccumulator acc = accumulators.computeIfAbsent(
+                                            index, k -> new ToolCallAccumulator());
+                                    if (tc.has("id") && !tc.get("id").isJsonNull()) {
+                                        acc.id.append(tc.get("id").getAsString());
+                                    }
+                                    if (tc.has("function") && tc.get("function").isJsonObject()) {
+                                        JsonObject fn = tc.getAsJsonObject("function");
+                                        if (fn.has("name") && !fn.get("name").isJsonNull()) {
+                                            acc.name.append(fn.get("name").getAsString());
+                                        }
+                                        if (fn.has("arguments") && !fn.get("arguments").isJsonNull()) {
+                                            acc.arguments.append(fn.get("arguments").getAsString());
+                                        }
+                                    }
+                                    result.setEmitted(true);
+                                }
+                            }
+                        }
+                    }
+                    if (chunk.has("usage") && !chunk.get("usage").isJsonNull()) {
+                        JsonObject usage = chunk.getAsJsonObject("usage");
+                        if (usage.has("prompt_tokens") && !usage.get("prompt_tokens").isJsonNull()) {
+                            result.setPromptTokens(usage.get("prompt_tokens").getAsInt());
+                        }
+                        if (usage.has("completion_tokens") && !usage.get("completion_tokens").isJsonNull()) {
+                            result.setCompletionTokens(usage.get("completion_tokens").getAsInt());
+                        }
+                    }
+                } catch (Exception e) {
+                    log.warn("Failed to parse SSE chunk in tool stream: {}", data);
+                }
+            }
+            result.setContent(content.toString());
+            result.setReasoning(reasoning.toString());
+            result.setToolCalls(buildToolCalls(accumulators));
+            if (streamDone) {
+                result.setError(null);
+                result.setRetryable(false);
+            } else {
+                result.setError(new RuntimeException("SSE stream ended without [DONE]"));
+                result.setRetryable(true);
+            }
+        } catch (Exception e) {
+            result.setContent(content.toString());
+            result.setReasoning(reasoning.toString());
+            result.setToolCalls(buildToolCalls(accumulators));
+            result.setError(e);
+            result.setRetryable(true);
+        }
+        return result;
+    }
+
+    private final java.util.concurrent.atomic.AtomicLong fallbackCallSeq =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    private List<com.ragsprout.agent.model.ToolCall> buildToolCalls(
+            java.util.Map<Integer, ToolCallAccumulator> accumulators) {
+        List<com.ragsprout.agent.model.ToolCall> calls = new ArrayList<>();
+        int seq = 0;
+        for (ToolCallAccumulator acc : accumulators.values()) {
+            String id = acc.id.toString();
+            if (id.isBlank()) {
+                // 供应商未返回 id 时也必须跨轮唯一，避免前端按 toolCallId 合并步骤时覆盖旧步骤
+                id = "call_" + seq + "_" + fallbackCallSeq.incrementAndGet();
+            }
+            calls.add(new com.ragsprout.agent.model.ToolCall(
+                    id, acc.name.toString(), acc.arguments.toString()));
+            seq++;
+        }
+        return calls;
+    }
+
+    private static final class ToolCallAccumulator {
+        private final StringBuilder id = new StringBuilder();
+        private final StringBuilder name = new StringBuilder();
+        private final StringBuilder arguments = new StringBuilder();
+    }
+
+    @lombok.Data
+    public static class ToolStreamResult {
+        private String content = "";
+        private String reasoning = "";
+        private List<com.ragsprout.agent.model.ToolCall> toolCalls = new ArrayList<>();
+        private int promptTokens;
+        private int completionTokens;
+        private Exception error;
+        private boolean retryable;
+        private boolean emitted;
+
+        public boolean hasToolCalls() {
+            return toolCalls != null && !toolCalls.isEmpty();
+        }
+    }
+
     /** 单次流式请求的结果，用于判断失败后是否可以安全重试 */
     private static final class StreamAttempt {
         boolean completed;

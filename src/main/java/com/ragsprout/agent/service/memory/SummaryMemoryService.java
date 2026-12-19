@@ -182,7 +182,13 @@ public class SummaryMemoryService implements SessionMemoryService {
                 if (role == null || content == null) {
                     continue;
                 }
-                session.getMessages().add(new ChatMessage(String.valueOf(role), String.valueOf(content)));
+                String roleStr = String.valueOf(role);
+                String contentStr = String.valueOf(content);
+                // 中断且无正文的 assistant 行仅用于承载 agent_steps，不进入跨轮记忆
+                if ("assistant".equals(roleStr) && contentStr.isBlank()) {
+                    continue;
+                }
+                session.getMessages().add(new ChatMessage(roleStr, contentStr));
             }
             if (!session.getMessages().isEmpty() || session.getSummary() != null) {
                 log.info("Hydrated session {} from SQLite: {} recent messages, hasSummary={}",

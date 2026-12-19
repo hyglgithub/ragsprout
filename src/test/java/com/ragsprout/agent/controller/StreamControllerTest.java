@@ -197,6 +197,47 @@ class StreamControllerTest {
     }
 
     @Test
+    void stepEventsAreStreamedAsJson() throws Exception {
+        doAnswer(inv -> {
+            RagPipeline.StreamCallback cb = inv.getArgument(7);
+            com.ragsprout.agent.model.AgentStep running = new com.ragsprout.agent.model.AgentStep();
+            running.setStepIndex(0);
+            running.setToolCallId("call_1");
+            running.setTool("search_knowledge");
+            running.setArgsSummary("退货政策");
+            running.setStatus("running");
+            assertTrue(!cb.isCancelled());
+            cb.onStep(running);
+            com.ragsprout.agent.model.AgentStep done = new com.ragsprout.agent.model.AgentStep();
+            done.setStepIndex(0);
+            done.setToolCallId("call_1");
+            done.setTool("search_knowledge");
+            done.setArgsSummary("退货政策");
+            done.setStatus("success");
+            done.setSummary("命中 2 条切片");
+            done.setHits(2);
+            done.setDurationMs(15L);
+            cb.onStep(done);
+            cb.onComplete(new com.ragsprout.agent.model.RagResponse());
+            return null;
+        }).when(ragPipeline).executeStreaming(anyString(), any(), anyBoolean(), anyBoolean(),
+                any(), anyBoolean(), any(), any(RagPipeline.StreamCallback.class));
+
+        MvcResult result = mockMvc.perform(post("/api/rag/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"q\"}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        mockMvc.perform(asyncDispatch(result)).andExpect(status().isOk());
+
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertTrue(body.contains("event:step"), "expected step events in: " + body);
+        assertTrue(body.contains("search_knowledge"));
+        assertTrue(body.contains("命中 2 条切片"));
+        assertTrue(body.contains("\"status\":\"success\""));
+    }
+
+    @Test
     void blankQuestionReturns400WithoutCallingPipeline() throws Exception {
         MockMvc withAdvice = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new com.ragsprout.agent.exception.GlobalExceptionHandler())
@@ -223,4 +264,64 @@ class StreamControllerTest {
         Object timeout = ReflectionTestUtils.getField(emitter, "timeout");
         assertEquals(300000L, ((Number) timeout).longValue());
     }
+
+    private SseEmitter startCapturedStream(java.util.concurrent.atomic.AtomicReference<RagPipeline.StreamCallback> ref)
+            throws Exception {
+        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+        doAnswer(inv -> {
+            ref.set(inv.getArgument(7));
+            started.countDown();
+            return null;
+        }).when(ragPipeline).executeStreaming(anyString(), any(), anyBoolean(), anyBoolean(),
+                any(), anyBoolean(), any(), any(RagPipeline.StreamCallback.class));
+        StreamController.StreamRequest request = new StreamController.StreamRequest();
+        request.setQuestion("q");
+        SseEmitter emitter = controller.stream(request);
+        assertTrue(started.await(3, java.util.concurrent.TimeUnit.SECONDS), "pipeline should be invoked");
+        return emitter;
+    }
+
+    @Test
+    void timeoutErrorCompletionAndSendFailureAllSetPerRequestCancellation() throws Exception {
+        // timeout
+        java.util.concurrent.atomic.AtomicReference<RagPipeline.StreamCallback> timeoutRef = new java.util.concurrent.atomic.AtomicReference<>();
+        SseEmitter timeoutEmitter = startCapturedStream(timeoutRef);
+        Object timeoutCallback = ReflectionTestUtils.getField(timeoutEmitter, "timeoutCallback");
+        ((Runnable) timeoutCallback).run();
+        assertTrue(timeoutRef.get().isCancelled(), "timeout must cancel the request");
+
+        // error
+        java.util.concurrent.atomic.AtomicReference<RagPipeline.StreamCallback> errorRef = new java.util.concurrent.atomic.AtomicReference<>();
+        SseEmitter errorEmitter = startCapturedStream(errorRef);
+        Object errorCallback = ReflectionTestUtils.getField(errorEmitter, "errorCallback");
+        @SuppressWarnings("unchecked")
+        java.util.function.Consumer<Throwable> errorConsumer =
+                (java.util.function.Consumer<Throwable>) errorCallback;
+        errorConsumer.accept(new RuntimeException("transport error"));
+        assertTrue(errorRef.get().isCancelled(), "onError must cancel the request");
+
+        // completion
+        java.util.concurrent.atomic.AtomicReference<RagPipeline.StreamCallback> completionRef = new java.util.concurrent.atomic.AtomicReference<>();
+        SseEmitter completionEmitter = startCapturedStream(completionRef);
+        Object completionCallback = ReflectionTestUtils.getField(completionEmitter, "completionCallback");
+        ((Runnable) completionCallback).run();
+        assertTrue(completionRef.get().isCancelled(), "onCompletion must cancel the request");
+
+        // send failure (client disconnected)
+        java.util.concurrent.atomic.AtomicReference<RagPipeline.StreamCallback> sendRef = new java.util.concurrent.atomic.AtomicReference<>();
+        SseEmitter sendEmitter = startCapturedStream(sendRef);
+        Class<?> handlerClass = Class.forName(
+                "org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter$Handler");
+        Object failingHandler = java.lang.reflect.Proxy.newProxyInstance(
+                handlerClass.getClassLoader(), new Class<?>[]{handlerClass}, (proxy, method, args) -> {
+                    if ("send".equals(method.getName())) {
+                        throw new java.io.IOException("client disconnected");
+                    }
+                    return null;
+                });
+        ReflectionTestUtils.setField(sendEmitter, "handler", failingHandler);
+        sendRef.get().onToken("x");
+        assertTrue(sendRef.get().isCancelled(), "SSE send failure must cancel the request");
+    }
+
 }

@@ -16,6 +16,12 @@ public class RagResponse {
     private List<CitationInfo> citations;
     @Schema(description = "Token usage of the streaming response, when reported by the model")
     private StreamUsage usage;
+    @Schema(description = "Intent route chosen by the pipeline (knowledge/tool/chitchat/clarification/agent)")
+    private String intent;
+    @Schema(description = "Agent execution steps (tool calls) for the agent pipeline")
+    private List<AgentStep> steps;
+    @Schema(description = "Web sources collected from web_search / fetch_url steps (not part of knowledge citations)")
+    private List<WebSource> webSources;
 
     @Data
     @NoArgsConstructor

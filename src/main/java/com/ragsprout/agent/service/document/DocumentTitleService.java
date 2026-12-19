@@ -109,6 +109,21 @@ public final class DocumentTitleService {
         return false;
     }
 
+    /** 自动命名后把解析文本里携带的原文件名同步替换为新名称 */
+    public static String renameContentReferences(String content, String originalName, String effectiveName) {
+        if (content == null || originalName == null || effectiveName == null) {
+            return content;
+        }
+        if (content.startsWith("# " + originalName)) {
+            return "# " + effectiveName + content.substring(2 + originalName.length());
+        }
+        String imagePrefix = "图片文件：" + originalName;
+        if (content.startsWith(imagePrefix)) {
+            return "图片文件：" + effectiveName + content.substring(imagePrefix.length());
+        }
+        return content;
+    }
+
     /** 从 Markdown 正文提取第一个有效标题（跳过围栏代码块），用于默认文件名的自动命名 */
     public static String extractHeading(String content) {
         if (content == null || content.isBlank()) {

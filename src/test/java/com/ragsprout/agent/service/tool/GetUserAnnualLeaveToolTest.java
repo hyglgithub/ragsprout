@@ -44,4 +44,14 @@ class GetUserAnnualLeaveToolTest {
         assertEquals(7, json.get("remainingDays").getAsInt());
         assertTrue(json.has("records"));
     }
+
+    @Test
+    void missingOrInvalidEmployeeIdReturnsStructuredError() {
+        assertTrue(JsonParser.parseString(tool.execute(new JsonObject())).getAsJsonObject().has("error"));
+        JsonObject wrongType = new JsonObject();
+        wrongType.add("employeeId", new com.google.gson.JsonObject());
+        assertEquals("employeeId 参数格式无效",
+                JsonParser.parseString(tool.execute(wrongType)).getAsJsonObject().get("error").getAsString());
+    }
+
 }

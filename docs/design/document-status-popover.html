@@ -1,0 +1,883 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>方案 A · 状态胶囊 · RagSprout 知芽</title>
+    <style>
+      :root {
+        --font: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto,
+          sans-serif;
+        --mono: 'Cascadia Mono', Consolas, 'SF Mono', Menlo, monospace;
+
+        --page-bg: #eceff4;
+        --card-bg: #ffffff;
+        --ink: #0f1115;
+        --ink-2: #61666b;
+        --ink-3: #81858c;
+        --line: rgba(0, 0, 0, 0.08);
+        --line-soft: rgba(0, 0, 0, 0.05);
+
+        --brand: #3964fe;
+        --brand-hover: #3558e0;
+        --brand-soft: #edf3fe;
+        --brand-soft-2: #e4edfd;
+        --hover: rgba(38, 49, 72, 0.06);
+
+        --danger: #c92a2f;
+        --danger-strong: #b4232a;
+        --danger-bg: rgba(229, 72, 77, 0.1);
+
+        --ok: #1f7a4d;
+        --ok-bg: rgba(34, 160, 107, 0.12);
+
+        --sidebar: #f9fafb;
+        --viewer-bg: #eef1f6;
+        --shadow-menu: 0 14px 38px rgba(15, 17, 21, 0.16), 0 2px 8px rgba(15, 17, 21, 0.08);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--page-bg);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 14px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* ---------- 页面头部 ---------- */
+
+      .top {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 28px 32px 0;
+      }
+
+      .top h1 {
+        margin: 0;
+        font-size: 22px;
+        line-height: 1.3;
+        letter-spacing: -0.01em;
+        font-weight: 650;
+      }
+
+      /* ---------- 主体 ---------- */
+
+      .wrap {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 16px 32px 48px;
+      }
+
+      .panel {
+        border: 1px solid rgba(0, 0, 0, 0.07);
+        border-radius: 18px;
+        background: var(--card-bg);
+        padding: 22px 24px 24px;
+        box-shadow: 0 10px 28px rgba(15, 17, 21, 0.05);
+      }
+
+      .toolbar-row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px 18px;
+        margin-bottom: 16px;
+      }
+
+      .toolbar-label {
+        font-size: 12px;
+        color: var(--ink-3);
+        white-space: nowrap;
+      }
+
+      .segmented {
+        display: inline-flex;
+        padding: 3px;
+        border-radius: 999px;
+        background: #f1f3f6;
+        gap: 2px;
+      }
+
+      .segmented button {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 13px;
+        border: none;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--ink-2);
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition:
+          background 0.15s ease,
+          color 0.15s ease,
+          box-shadow 0.15s ease;
+      }
+
+      .segmented button:hover {
+        color: var(--ink);
+      }
+
+      .segmented button.is-active {
+        background: #fff;
+        color: var(--ink);
+        box-shadow: 0 1px 4px rgba(15, 17, 21, 0.12);
+      }
+
+      .seg-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+        opacity: 0.75;
+      }
+
+      /* ---------- 模拟界面 ---------- */
+
+      .mock {
+        position: relative;
+        display: grid;
+        grid-template-columns: 250px minmax(0, 1fr);
+        height: 560px;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: #fff;
+        font-size: 12px;
+        line-height: 1.4;
+        box-shadow: 0 2px 10px rgba(15, 17, 21, 0.05);
+        user-select: none;
+      }
+
+      /* 侧栏 */
+
+      .m-side {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        padding: 14px 12px 12px;
+        background: var(--sidebar);
+        border-right: 1px solid var(--line-soft);
+      }
+
+      .m-brand-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 5px;
+        margin-bottom: 14px;
+      }
+
+      .m-brand {
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--brand);
+      }
+
+      .m-header-icons {
+        display: flex;
+        gap: 6px;
+        color: var(--ink-3);
+      }
+
+      .m-upload {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 32px;
+        margin-bottom: 14px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: #fff;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--ink);
+      }
+
+      .m-sec {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 5px;
+        margin-bottom: 4px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--ink-2);
+      }
+
+      .m-sec-icons {
+        display: inline-flex;
+        gap: 5px;
+        color: var(--ink-3);
+      }
+
+      .m-tree {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-height: 0;
+      }
+
+      .m-folder {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        height: 27px;
+        padding: 0 6px;
+        border-radius: 8px;
+        color: var(--ink-2);
+        font-size: 12px;
+      }
+
+      .m-folder .m-chev {
+        margin-left: auto;
+        color: var(--ink-3);
+      }
+
+      .m-group {
+        padding: 9px 6px 3px;
+        font-size: 11px;
+        color: var(--ink-3);
+      }
+
+      .m-doc {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-height: 28px;
+        padding: 0 6px;
+        border-radius: 8px;
+        color: var(--ink);
+        font-size: 12px;
+      }
+
+      .m-doc .m-name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .m-doc.is-active {
+        background: var(--brand-soft);
+        color: var(--brand);
+        font-weight: 500;
+      }
+
+      .m-doc-icons {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-left: auto;
+        flex-shrink: 0;
+        color: var(--ink-3);
+      }
+
+      .m-doc.is-active .m-doc-icons {
+        color: var(--brand);
+      }
+
+      .m-side-foot {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        margin-top: auto;
+        padding-top: 10px;
+      }
+
+      .m-foot-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        height: 29px;
+        padding: 0 7px;
+        border-radius: 8px;
+        font-size: 12px;
+        color: var(--ink-2);
+      }
+
+      .m-foot-row.is-primary {
+        background: var(--hover);
+        color: var(--ink);
+      }
+
+      /* 主区域 */
+
+      .m-main {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        background: #fff;
+      }
+
+      .m-head {
+        position: relative;
+        z-index: 5;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        min-height: 62px;
+        padding: 9px 16px;
+        border-bottom: 1px solid var(--line-soft);
+        flex-shrink: 0;
+      }
+
+      .m-head-tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .meta-anchor {
+        position: relative;
+        display: inline-flex;
+      }
+
+      .meta-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: none;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--ink-2);
+        cursor: pointer;
+        transition:
+          background 0.15s ease,
+          color 0.15s ease;
+      }
+
+      .meta-btn:hover,
+      .meta-btn[aria-expanded='true'] {
+        background: var(--hover);
+        color: var(--ink);
+      }
+
+      .meta-btn:focus-visible {
+        outline: 2px solid var(--brand);
+        outline-offset: 2px;
+      }
+
+      .popover.meta-popover {
+        width: 238px;
+        padding: 13px 14px;
+        right: -2px;
+      }
+
+      .popover.meta-popover::before {
+        right: 9px;
+      }
+
+      /* 覆盖图标与浮层之间的空隙，鼠标移入浮层时不会闪断 */
+      .popover.meta-popover::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: -12px;
+        height: 12px;
+      }
+
+      .meta-list {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        margin: 0;
+      }
+
+      .meta-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .meta-row dt {
+        color: var(--ink-3);
+        white-space: nowrap;
+      }
+
+      .meta-row dd {
+        margin: 0;
+        color: var(--ink);
+        font-weight: 500;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .m-docmeta {
+        min-width: 0;
+      }
+
+      .m-docname {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .m-viewer {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        background: var(--viewer-bg);
+      }
+
+      .m-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 12px;
+        height: 38px;
+        padding: 0 14px;
+        background: #fff;
+        border-bottom: 1px solid var(--line-soft);
+        color: var(--ink-2);
+        font-size: 12px;
+        flex-shrink: 0;
+      }
+
+      .m-searchbox {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 26px;
+        padding: 0 9px;
+        margin-right: auto;
+        width: 260px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        color: var(--ink-3);
+        font-size: 11px;
+      }
+
+      .m-searchbox span:last-child {
+        margin-left: auto;
+        color: var(--brand);
+        font-weight: 500;
+      }
+
+      .m-paper-wrap {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+        display: flex;
+        justify-content: center;
+        padding: 22px 24px 0;
+      }
+
+      .m-paper {
+        width: min(520px, 100%);
+        height: max-content;
+        min-height: 400px;
+        padding: 28px 34px;
+        border-radius: 4px;
+        background: #fff;
+        box-shadow: 0 2px 12px rgba(15, 17, 21, 0.1);
+      }
+
+      .m-paper-kicker {
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        color: var(--brand);
+        margin-bottom: 7px;
+      }
+
+      .m-paper h3 {
+        margin: 0 0 10px;
+        font-size: 19px;
+        line-height: 1.35;
+        font-weight: 650;
+        color: var(--ink);
+      }
+
+      .m-paper p {
+        margin: 0 0 9px;
+        font-size: 12px;
+        line-height: 1.8;
+        color: var(--ink-2);
+      }
+
+      .m-paper-line {
+        height: 7px;
+        margin-bottom: 9px;
+        border-radius: 4px;
+        background: #e8ebf0;
+      }
+
+      .m-paper-line.w-92 {
+        width: 92%;
+      }
+
+      .m-paper-line.w-78 {
+        width: 78%;
+      }
+
+      .m-paper-line.w-85 {
+        width: 85%;
+      }
+
+      .m-paper-subhead {
+        margin: 16px 0 9px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      /* ---------- 状态胶囊（唯一状态入口） ---------- */
+
+      .status-anchor {
+        position: relative;
+        display: inline-flex;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        height: 22px;
+        padding: 0 9px;
+        border-radius: 999px;
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 22px;
+        white-space: nowrap;
+      }
+
+      .pill-failed {
+        color: var(--danger);
+        background: var(--danger-bg);
+      }
+
+      .pill-processing {
+        color: var(--brand);
+        background: var(--brand-soft-2);
+      }
+
+      .pill-unindexed {
+        color: var(--ink-2);
+        background: var(--hover);
+      }
+
+      .pill-indexed {
+        color: #1f7a4d;
+        background: var(--ok-bg);
+      }
+
+      /* ---------- 文档信息浮层（仅信息图标使用） ---------- */
+
+      .popover {
+        position: absolute;
+        top: calc(100% + 10px);
+        right: -2px;
+        left: auto;
+        z-index: 10;
+        width: 330px;
+        padding: 14px 15px 14px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: #fff;
+        box-shadow: var(--shadow-menu);
+        color: var(--ink);
+        cursor: default;
+        transform-origin: top left;
+        animation: pop-in 0.14s ease-out;
+      }
+
+      .popover[hidden] {
+        display: none;
+      }
+
+      .popover::before {
+        content: '';
+        position: absolute;
+        top: -5px;
+        right: 22px;
+        width: 9px;
+        height: 9px;
+        background: #fff;
+        border-left: 1px solid var(--line);
+        border-top: 1px solid var(--line);
+        transform: rotate(45deg);
+      }
+
+      @keyframes pop-in {
+        from {
+          opacity: 0;
+          transform: translateY(-4px) scale(0.985);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+
+      @media (max-width: 980px) {
+        .mock {
+          grid-template-columns: 190px minmax(0, 1fr);
+        }
+      }
+
+      @media (max-width: 680px) {
+        .top,
+        .wrap {
+          padding-left: 16px;
+          padding-right: 16px;
+        }
+        .panel {
+          padding: 16px;
+        }
+        .mock {
+          grid-template-columns: 130px minmax(0, 1fr);
+          height: 500px;
+        }
+        .m-searchbox {
+          width: 120px;
+        }
+        .popover {
+          width: min(300px, calc(100vw - 80px));
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <h1>方案 A · 状态胶囊</h1>
+    </header>
+
+    <main class="wrap">
+      <section class="panel">
+        <div class="toolbar-row">
+          <span class="toolbar-label">切换状态预览</span>
+          <div class="segmented" role="tablist" aria-label="切换状态预览">
+            <button type="button" class="is-active" data-state="processing" role="tab" aria-selected="true">
+              <i class="seg-dot" style="color: #3964fe"></i>处理中
+            </button>
+            <button type="button" data-state="failed" role="tab" aria-selected="false">
+              <i class="seg-dot" style="color: #c92a2f"></i>处理失败
+            </button>
+            <button type="button" data-state="unindexed" role="tab" aria-selected="false">
+              <i class="seg-dot" style="color: #81858c"></i>未索引
+            </button>
+            <button type="button" data-state="indexed" role="tab" aria-selected="false">
+              <i class="seg-dot" style="color: #1f7a4d"></i>已索引
+            </button>
+          </div>
+        </div>
+
+        <div class="mock" id="mock">
+          <aside class="m-side">
+            <div class="m-brand-row">
+              <span class="m-brand">知芽</span>
+              <span class="m-header-icons">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="4.2" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2 13 13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="2" y="2.5" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M6.5 2.5v11" stroke="currentColor" stroke-width="1.4"/></svg>
+              </span>
+            </div>
+            <div class="m-upload">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M8 2.5v7M5 5.2 8 2.4l3 2.8M2.8 11.5v1.2a1 1 0 0 0 1 1h8.4a1 1 0 0 0 1-1v-1.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              上传文档
+            </div>
+            <div class="m-sec">
+              目录
+              <span class="m-sec-icons">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="4.5" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M2.5 4.2a1 1 0 0 1 1-1h3l1.2 1.4h4.8a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V4.2Z" stroke="currentColor" stroke-width="1.3"/><path d="M8 7v3M6.6 8.4 8 7l1.4 1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+            </div>
+            <div class="m-tree">
+              <div class="m-folder">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2 4.2a1 1 0 0 1 1-1h3l1.2 1.4h4.8a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.2Z" stroke="currentColor" stroke-width="1.3"/></svg>
+                技术文档
+                <svg class="m-chev" width="11" height="11" viewBox="0 0 16 16" fill="none"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="m-folder">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2 4.2a1 1 0 0 1 1-1h3l1.2 1.4h4.8a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.2Z" stroke="currentColor" stroke-width="1.3"/></svg>
+                教学课件
+                <svg class="m-chev" width="11" height="11" viewBox="0 0 16 16" fill="none"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="m-folder">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2 4.2a1 1 0 0 1 1-1h3l1.2 1.4h4.8a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.2Z" stroke="currentColor" stroke-width="1.3"/></svg>
+                默认
+                <svg class="m-chev" width="11" height="11" viewBox="0 0 16 16" fill="none"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="m-group">未归档</div>
+              <div class="m-doc is-active">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h5l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.3"/><path d="M9 2.5v3h3M5.7 8.4h4.6M5.7 10.7h3.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+                <span class="m-name">pdf.pdf.rendered.html</span>
+                <span class="m-doc-icons">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="m8 2.2 5.8 3-5.8 3-5.8-3 5.8-3Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="m2.2 8 5.8 3 5.8-3M2.2 10.8l5.8 3 5.8-3" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="3.5" cy="8" r="1.1" fill="currentColor"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor"/></svg>
+                </span>
+              </div>
+              <div class="m-doc">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h5l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.3"/><path d="M9 2.5v3h3" stroke="currentColor" stroke-width="1.3"/></svg>
+                <span class="m-name">损坏样本.pdf</span>
+              </div>
+              <div class="m-doc">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h5l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.3"/><path d="M9 2.5v3h3" stroke="currentColor" stroke-width="1.3"/></svg>
+                <span class="m-name">预览-PPT.pptx</span>
+              </div>
+              <div class="m-doc">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h5l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.3"/><path d="M9 2.5v3h3" stroke="currentColor" stroke-width="1.3"/></svg>
+                <span class="m-name">预览-Excel.xlsx</span>
+              </div>
+              <div class="m-doc">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h5l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.3"/><path d="M9 2.5v3h3" stroke="currentColor" stroke-width="1.3"/></svg>
+                <span class="m-name">如何用本地知识库提升研发…</span>
+              </div>
+            </div>
+            <div class="m-side-foot">
+              <div class="m-foot-row is-primary">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.8v3.4M8 10.3v.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                返回对话
+              </div>
+              <div class="m-foot-row">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.3"/><path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.8 3.8l1 1M11.2 11.2l1 1M12.2 3.8l-1 1M4.8 11.2l-1 1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+                设置
+              </div>
+            </div>
+          </aside>
+
+          <div class="m-main">
+            <div class="m-head">
+              <div class="m-docmeta">
+                <div class="m-docname">pdf.pdf.rendered.html</div>
+              </div>
+              <div class="m-head-tools">
+                <span class="status-anchor">
+                  <span class="pill pill-processing" id="pill">
+                    <span id="pillText">解析中 5%</span>
+                  </span>
+                </span>
+                <span class="meta-anchor">
+                  <button
+                    type="button"
+                    class="meta-btn"
+                    id="metaBtn"
+                    aria-label="文档信息"
+                    aria-haspopup="dialog"
+                    aria-expanded="false"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v3.2M8 4.9v.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  </button>
+                  <div class="popover meta-popover" id="popMeta" role="dialog" aria-label="文档信息" hidden>
+                    <dl class="meta-list">
+                      <div class="meta-row"><dt>切片数量</dt><dd id="metaChunks">0 个切片</dd></div>
+                      <div class="meta-row"><dt>文件大小</dt><dd>3.7 MB</dd></div>
+                      <div class="meta-row"><dt>上传时间</dt><dd>2026-12-18 14:10</dd></div>
+                    </dl>
+                  </div>
+                </span>
+              </div>
+            </div>
+
+            <!-- viewer 永远只是文件本身：没有任何横幅、覆盖页 -->
+            <div class="m-viewer">
+              <div class="m-toolbar">
+                <span class="m-searchbox"><span>搜索文档</span><span>搜索</span></span>
+                <span>下载</span>
+                <span>打印</span>
+              </div>
+              <div class="m-paper-wrap">
+                <div class="m-paper">
+                  <div class="m-paper-kicker">文件预览</div>
+                  <h3>产品使用手册</h3>
+                  <p>本文件由原始 PDF 渲染生成，可在查看器中正常浏览、搜索、下载与打印。</p>
+                  <div class="m-paper-line w-92"></div>
+                  <div class="m-paper-line w-85"></div>
+                  <div class="m-paper-line w-78"></div>
+                  <div class="m-paper-subhead">一、安装与启动</div>
+                  <div class="m-paper-line w-92"></div>
+                  <div class="m-paper-line w-78"></div>
+                  <div class="m-paper-line w-85"></div>
+                  <div class="m-paper-line w-92"></div>
+                  <div class="m-paper-subhead">二、基本使用</div>
+                  <div class="m-paper-line w-85"></div>
+                  <div class="m-paper-line w-78"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const stateConfig = {
+        processing: { pillClass: 'pill-processing', pillText: '解析中 5%' },
+        failed: { pillClass: 'pill-failed', pillText: '处理失败' },
+        unindexed: { pillClass: 'pill-unindexed', pillText: '未索引' },
+        indexed: { pillClass: 'pill-indexed', pillText: '已索引' },
+      }
+
+      const pill = document.getElementById('pill')
+      const pillText = document.getElementById('pillText')
+      const metaBtn = document.getElementById('metaBtn')
+      const metaAnchor = metaBtn.closest('.meta-anchor')
+      const popMeta = document.getElementById('popMeta')
+      const metaChunks = document.getElementById('metaChunks')
+      const stateButtons = Array.from(document.querySelectorAll('.segmented button'))
+      let currentState = 'processing'
+      let metaOpen = false
+
+      function render() {
+        const config = stateConfig[currentState]
+        pill.className = `pill ${config.pillClass}`
+        pillText.textContent = config.pillText
+        metaBtn.setAttribute('aria-expanded', String(metaOpen))
+        popMeta.hidden = !metaOpen
+        metaChunks.textContent = currentState === 'indexed' ? '12 个切片' : '0 个切片'
+        stateButtons.forEach((button) => {
+          const active = button.dataset.state === currentState
+          button.classList.toggle('is-active', active)
+          button.setAttribute('aria-selected', String(active))
+        })
+      }
+
+      stateButtons.forEach((button) => {
+        button.addEventListener('click', () => {
+          currentState = button.dataset.state
+          render()
+        })
+      })
+
+      metaAnchor.addEventListener('mouseenter', () => {
+        metaOpen = true
+        render()
+      })
+
+      metaAnchor.addEventListener('mouseleave', () => {
+        metaOpen = false
+        render()
+      })
+
+      render()
+    </script>
+  </body>
+</html>

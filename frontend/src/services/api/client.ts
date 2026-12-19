@@ -5,6 +5,7 @@ import { useSettings } from '../settings.js'
 import { knowledgeViewerUrl } from '../../utils/viewerUrl.js'
 import { readServerSentEvents } from './sse.js'
 import type {
+  AgentStepBlock,
   ApiErrorBody,
   CreateMessageRequest,
   FileObject,
@@ -231,6 +232,15 @@ type BackendRagResponse = {
   answer?: string
   sessionId?: string
   citations?: BackendCitation[] | null
+  steps?: Omit<AgentStepBlock, 'type'>[] | null
+  webSources?: Array<{
+    title?: string
+    url?: string
+    siteName?: string | null
+    date?: string | null
+    snippet?: string | null
+    siteIcon?: string | null
+  }> | null
 }
 
 /**
@@ -475,6 +485,7 @@ export async function* streamMessage(
   let nextIndex = 0
   let blockIndex = -1
   let blockKind: 'none' | 'thinking' | 'text' = 'none'
+  let lastTextBlockIndex = -1
   let answerLength = 0
 
   for await (const { event, data } of readServerSentEvents(response.body, signal)) {
@@ -521,6 +532,41 @@ export async function* streamMessage(
       yield { type: 'content_block_stop', index: resultIndex }
       continue
     }
+    if (event === 'step') {
+      let payload: Partial<AgentStepBlock>
+      try {
+        payload = JSON.parse(data) as Partial<AgentStepBlock>
+      } catch {
+        throw new ApiError('protocol', data)
+      }
+      if (payload && typeof payload.tool === 'string') {
+        yield {
+          type: 'agent_step',
+          step: {
+            type: 'agent_step',
+            stepIndex: typeof payload.stepIndex === 'number' ? payload.stepIndex : 0,
+            toolCallId: typeof payload.toolCallId === 'string' ? payload.toolCallId : '',
+            tool: payload.tool,
+            argsSummary: payload.argsSummary ?? null,
+            args: payload.args ?? null,
+            status:
+              payload.status === 'running' || payload.status === 'error'
+                ? payload.status
+                : 'success',
+            summary: payload.summary ?? null,
+            hits: typeof payload.hits === 'number' ? payload.hits : null,
+            hitSources: Array.isArray(payload.hitSources)
+              ? payload.hitSources.filter((name): name is string => typeof name === 'string')
+              : null,
+            results: Array.isArray(payload.results) ? payload.results : null,
+            error: payload.error ?? null,
+            durationMs: typeof payload.durationMs === 'number' ? payload.durationMs : null,
+            reasoning: payload.reasoning ?? null,
+          },
+        }
+      }
+      continue
+    }
     if (event === 'thinking') {
       const thinking = decodeTextDelta(data, 'thinking')
       if (!thinking) {
@@ -555,6 +601,7 @@ export async function* streamMessage(
           yield { type: 'content_block_stop', index: blockIndex }
         }
         blockIndex = nextIndex++
+        lastTextBlockIndex = blockIndex
         blockKind = 'text'
         yield {
           type: 'content_block_start',
@@ -584,6 +631,7 @@ export async function* streamMessage(
             yield { type: 'content_block_stop', index: blockIndex }
           }
           blockIndex = nextIndex++
+          lastTextBlockIndex = blockIndex
           blockKind = 'text'
           yield {
             type: 'content_block_start',
@@ -598,8 +646,29 @@ export async function* streamMessage(
           delta: { type: 'text_delta', text: payload.answer },
         }
       }
+      if (Array.isArray(payload.webSources) && payload.webSources.length > 0) {
+        yield {
+          type: 'agent_web_sources',
+          sources: payload.webSources.flatMap((item) => {
+            if (!item || typeof item.url !== 'string' || !item.url) {
+              return []
+            }
+            return [
+              {
+                title: typeof item.title === 'string' ? item.title : item.url,
+                url: item.url,
+                siteName: item.siteName ?? null,
+                date: item.date ?? null,
+                snippet: item.snippet ?? null,
+                siteIcon: item.siteIcon ?? null,
+              },
+            ]
+          }),
+        }
+      }
       if (blockKind === 'none') {
         blockIndex = nextIndex++
+        lastTextBlockIndex = blockIndex
         blockKind = 'text'
         yield {
           type: 'content_block_start',
@@ -607,11 +676,12 @@ export async function* streamMessage(
           content_block: { type: 'text', text: '' },
         }
       }
-      if (blockKind === 'text') {
+      // 最终 thinking 可能晚于正文 token 到达，此时正文块已 stop，但仍需把 citations 挂回正文块
+      if (lastTextBlockIndex >= 0) {
         for (const citation of mapCitations(payload.citations)) {
           yield {
             type: 'content_block_delta',
-            index: blockIndex,
+            index: lastTextBlockIndex,
             delta: { type: 'citations_delta', citation },
           }
         }

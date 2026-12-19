@@ -29,6 +29,14 @@ class QueryRewriterTest {
     }
 
     @Test
+    void skipsLlmForStandaloneQueryWithoutHistory() {
+        String result = rewriter.rewrite(List.of(), "智慧城市数据治理白皮书的目标是什么？");
+
+        assertEquals("智慧城市数据治理白皮书的目标是什么？", result);
+        verifyNoInteractions(client);
+    }
+
+    @Test
     void rewritesTrimmedResult() {
         when(client.chat(isNull(), anyString(), eq("small-model")))
                 .thenReturn("  改写后的问题  ");

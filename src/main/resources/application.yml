@@ -36,6 +36,38 @@ siliconflow:
   vision-model: Qwen/Qwen3-VL-8B-Instruct
   vision-max-tokens: 1024
 
+# Async document processing (large uploads, reindex)
+async-upload:
+  enabled: true
+  workers: 3
+  queue-capacity: 100
+  timeout-minutes: 10
+  watchdog-interval-seconds: 30
+
+# Web URL import
+url-import:
+  enabled: true
+  allow-private-hosts: false
+  connect-timeout-ms: 10000
+  read-timeout-ms: 15000
+  max-redirects: 5
+  max-bytes: 5242880
+  min-content-chars: 40
+
+# OCR Configuration (scanned PDF / images): local OCR first, vision model fallback
+ocr:
+  enabled: true
+  local-enabled: true
+  vision-fallback-enabled: true
+  max-vision-pages: 20
+  min-page-chars: 20
+  sparse-vision-threshold: 30
+  render-dpi: 200
+  max-pages: 300
+  max-chars: 2000000
+  local-language: zh-Hans-CN
+  local-timeout-ms: 60000
+
 # Milvus Configuration
 milvus:
   uri: http://localhost:19530
@@ -75,6 +107,24 @@ intent:
   enabled: true
   model: Qwen/Qwen2.5-7B-Instruct
   confidence-threshold: 0.5
+
+# Agentic RAG Configuration
+agent:
+  enabled: true
+  model: ${AGENT_MODEL:Qwen/Qwen3-32B}
+  max-steps: 6
+  tool-result-max-chars: 2000
+  context-budget-chars: 30000
+  web-search:
+    deepseek:
+      base-url: https://api.deepseek.com/v1
+      api-key: ${DEEPSEEK_API_KEY:}
+    timeout-ms: 10000
+    default-count: 5
+    max-count: 10
+    max-content-chars: 4000
+    retry-base-delay-ms: 500
+    max-retries: 3
 
 # Actuator Configuration
 management:
