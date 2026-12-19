@@ -7,3 +7,8 @@
   background-color: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
 }
+
+.viewer {
+  flex: 1;
+  min-height: 0;
+}

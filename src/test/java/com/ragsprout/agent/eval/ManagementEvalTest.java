@@ -4,7 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.ragsprout.agent.client.MilvusClientWrapper;
+import com.ragsprout.agent.integration.MilvusVectorClient;
 import com.ragsprout.agent.repository.DocumentRepository;
 import com.ragsprout.agent.service.document.FileStorageService;
 import com.sun.net.httpserver.HttpExchange;
@@ -44,7 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest(properties = {
         "milvus.collection-name=kb_eval_management",
-        "spring.datasource.url=jdbc:sqlite:target/kb-management-eval.db",
+        "spring.datasource.url=jdbc:sqlite:target/kb-management-eval.db?busy_timeout=5000&transaction_mode=IMMEDIATE",
         "file.storage.path=target/kb-management-eval-data/",
         "url-import.allow-private-hosts=true",
         "async-upload.workers=3",
@@ -57,7 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ManagementEvalTest {
 
     @Autowired private MockMvc mockMvc;
-    @Autowired private MilvusClientWrapper milvusClient;
+    @Autowired private MilvusVectorClient milvusClient;
     @Autowired private DocumentRepository documentRepository;
     @Autowired private FileStorageService fileStorageService;
 

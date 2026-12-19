@@ -1,9 +1,9 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.config.OcrConfig;
-import com.ragsprout.agent.exception.RagException;
-import com.ragsprout.agent.model.ParseResult;
-import com.ragsprout.agent.util.TextUtil;
+import com.ragsprout.agent.config.OcrProperties;
+import com.ragsprout.agent.common.exception.RagException;
+import com.ragsprout.agent.domain.ParseResult;
+import com.ragsprout.agent.common.util.TextUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.Tika;
 import org.apache.tika.metadata.Metadata;
@@ -40,7 +40,7 @@ public class DocumentServiceImpl implements DocumentService {
 
     @Autowired
     public DocumentServiceImpl(ImageRecognitionService imageRecognitionService, OcrService ocrService,
-                               OcrConfig ocrConfig) {
+                               OcrProperties ocrConfig) {
         this.imageRecognitionService = imageRecognitionService;
         this.structuredParser = new StructuredDocumentParser(ocrService);
         this.pdfParser = ocrService != null && ocrConfig != null

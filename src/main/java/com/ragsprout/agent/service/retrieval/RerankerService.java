@@ -1,7 +1,7 @@
 package com.ragsprout.agent.service.retrieval;
 
-import com.ragsprout.agent.client.SiliconFlowClient;
-import com.ragsprout.agent.model.SearchResult;
+import com.ragsprout.agent.integration.SiliconFlowClient;
+import com.ragsprout.agent.domain.SearchResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;

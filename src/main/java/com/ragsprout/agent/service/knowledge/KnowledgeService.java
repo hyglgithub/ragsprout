@@ -1,7 +1,9 @@
 package com.ragsprout.agent.service.knowledge;
 
-import com.ragsprout.agent.client.MilvusClientWrapper;
-import com.ragsprout.agent.exception.RagException;
+import com.ragsprout.agent.common.util.TextUtil;
+
+import com.ragsprout.agent.integration.MilvusVectorClient;
+import com.ragsprout.agent.common.exception.RagException;
 import com.ragsprout.agent.repository.DocumentRepository;
 import com.ragsprout.agent.repository.FolderRepository;
 import com.ragsprout.agent.service.document.FileStorageService;
@@ -27,7 +29,7 @@ public class KnowledgeService {
 
     private final FolderRepository folderRepository;
     private final DocumentRepository documentRepository;
-    private final MilvusClientWrapper milvusClient;
+    private final MilvusVectorClient milvusClient;
     private final FileStorageService fileStorageService;
 
     // ---------- 目录树 ----------
@@ -344,7 +346,7 @@ public class KnowledgeService {
         int extBytes = ext.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
         int suffixBytes = suffix.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
         int budget = Math.max(0, 250 - extBytes - suffixBytes);
-        return com.ragsprout.agent.util.TextUtil.truncateUtf8(base, budget) + suffix + ext;
+        return TextUtil.truncateUtf8(base, budget) + suffix + ext;
     }
 
     private boolean deleteChunksQuietly(String docId) {

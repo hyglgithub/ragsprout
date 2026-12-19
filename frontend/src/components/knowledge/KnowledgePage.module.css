@@ -71,13 +71,13 @@
 }
 
 .statusIndexed {
-  color: #1f7a4d;
-  background: color-mix(in srgb, #22a06b 12%, transparent);
+  color: var(--dsw-alias-brand-primary, #4d6bfe);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 12%, transparent);
 }
 
 .statusProcessing {
-  color: var(--dsw-alias-brand-primary, #4d6bfe);
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 12%, transparent);
+  color: var(--dsw-static-amber-600, #dd8629);
+  background: color-mix(in srgb, var(--dsw-static-amber-500, #f59e0b) 14%, transparent);
 }
 
 .statusFailed {

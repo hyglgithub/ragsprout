@@ -103,6 +103,10 @@ public class SQLiteConfig {
                 jdbc.execute("ALTER TABLE messages ADD COLUMN thinking_seconds INTEGER");
                 log.info("Migrated messages table: added thinking_seconds");
             }
+            if (!messageColumns.contains("thinking_duration_ms")) {
+                jdbc.execute("ALTER TABLE messages ADD COLUMN thinking_duration_ms INTEGER");
+                log.info("Migrated messages table: added thinking_duration_ms");
+            }
             if (!messageColumns.contains("search_results")) {
                 jdbc.execute("ALTER TABLE messages ADD COLUMN search_results TEXT");
                 log.info("Migrated messages table: added search_results");

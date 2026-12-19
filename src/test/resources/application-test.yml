@@ -1,7 +1,7 @@
 # 集成测试专用配置：与运行中的应用完全隔离（独立 SQLite 文件、文件目录、Milvus 集合）
 spring:
   datasource:
-    url: jdbc:sqlite:target/ragsprout-test.db
+    url: jdbc:sqlite:target/ragsprout-test.db?busy_timeout=5000&transaction_mode=IMMEDIATE
     driver-class-name: org.sqlite.JDBC
     hikari:
       connection-init-sql: PRAGMA foreign_keys = ON

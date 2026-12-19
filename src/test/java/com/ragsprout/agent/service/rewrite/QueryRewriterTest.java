@@ -1,8 +1,8 @@
 package com.ragsprout.agent.service.rewrite;
 
-import com.ragsprout.agent.client.SiliconFlowClient;
-import com.ragsprout.agent.config.RewriteConfig;
-import com.ragsprout.agent.model.ChatMessage;
+import com.ragsprout.agent.integration.SiliconFlowClient;
+import com.ragsprout.agent.config.RewriteProperties;
+import com.ragsprout.agent.domain.ChatMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -16,13 +16,13 @@ import static org.mockito.Mockito.*;
 class QueryRewriterTest {
 
     private SiliconFlowClient client;
-    private RewriteConfig config;
+    private RewriteProperties config;
     private QueryRewriter rewriter;
 
     @BeforeEach
     void setUp() {
         client = mock(SiliconFlowClient.class);
-        config = new RewriteConfig();
+        config = new RewriteProperties();
         config.setEnabled(true);
         config.setModel("small-model");
         rewriter = new QueryRewriter(client, config);

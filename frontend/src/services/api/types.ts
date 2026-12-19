@@ -150,6 +150,8 @@ export type AgentStepBlock = {
   error?: string | null
   durationMs?: number | null
   reasoning?: string | null
+  /** 中间轮思考耗时（毫秒），刷新后用于还原思考行时间 */
+  reasoningDurationMs?: number | null
 }
 
 /** done.webSources 适配块：最终回答完成后合并去重的网页来源（不参与时间线/正文） */

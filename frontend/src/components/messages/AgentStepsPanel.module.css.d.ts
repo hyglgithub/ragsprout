@@ -6,6 +6,16 @@ declare const styles: {
   readonly "running": string;
   readonly "agentShimmer": string;
   readonly "list": string;
+  readonly "thinking": string;
+  readonly "thinkingHeader": string;
+  readonly "thinkingIcon": string;
+  readonly "thinkingLabel": string;
+  readonly "thinkingMeta": string;
+  readonly "thinkingChevron": string;
+  readonly "thinkingBody": string;
+  readonly "thinkingActive": string;
+  readonly "nextThinking": string;
+  readonly "stepExpanded": string;
   readonly "step": string;
   readonly "stepHeader": string;
   readonly "stepIcon": string;

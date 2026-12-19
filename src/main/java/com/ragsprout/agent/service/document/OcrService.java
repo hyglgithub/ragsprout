@@ -1,8 +1,8 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.client.SiliconFlowClient;
-import com.ragsprout.agent.config.OcrConfig;
-import com.ragsprout.agent.config.SiliconFlowConfig;
+import com.ragsprout.agent.integration.SiliconFlowClient;
+import com.ragsprout.agent.config.OcrProperties;
+import com.ragsprout.agent.config.SiliconFlowProperties;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,8 +54,8 @@ public class OcrService {
     private static final int SPARSE_LANDSCAPE_MAX_LINES = 24;
     private static final int SPARSE_LANDSCAPE_MAX_CHARS = 500;
 
-    private final OcrConfig config;
-    private final SiliconFlowConfig siliconFlowConfig;
+    private final OcrProperties config;
+    private final SiliconFlowProperties siliconFlowConfig;
     private final SiliconFlowClient client;
     private final LocalOcrEngine localEngine;
 
@@ -70,11 +70,11 @@ public class OcrService {
     });
 
     @Autowired
-    public OcrService(OcrConfig config, SiliconFlowConfig siliconFlowConfig, SiliconFlowClient client) {
+    public OcrService(OcrProperties config, SiliconFlowProperties siliconFlowConfig, SiliconFlowClient client) {
         this(config, siliconFlowConfig, client, new LocalOcrEngine(config));
     }
 
-    OcrService(OcrConfig config, SiliconFlowConfig siliconFlowConfig, SiliconFlowClient client,
+    OcrService(OcrProperties config, SiliconFlowProperties siliconFlowConfig, SiliconFlowClient client,
                LocalOcrEngine localEngine) {
         this.config = config;
         this.siliconFlowConfig = siliconFlowConfig;

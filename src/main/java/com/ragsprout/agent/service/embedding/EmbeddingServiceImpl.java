@@ -1,8 +1,8 @@
 package com.ragsprout.agent.service.embedding;
 
-import com.ragsprout.agent.client.SiliconFlowClient;
-import com.ragsprout.agent.config.SiliconFlowConfig;
-import com.ragsprout.agent.exception.RagException;
+import com.ragsprout.agent.integration.SiliconFlowClient;
+import com.ragsprout.agent.config.SiliconFlowProperties;
+import com.ragsprout.agent.common.exception.RagException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -22,7 +22,7 @@ public class EmbeddingServiceImpl implements EmbeddingService {
     private static final int DEFAULT_BATCH_SIZE = 32;
 
     private final SiliconFlowClient client;
-    private final SiliconFlowConfig config;
+    private final SiliconFlowProperties config;
 
     @Override
     public double[] embed(String text) {

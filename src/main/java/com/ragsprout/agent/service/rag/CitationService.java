@@ -1,8 +1,8 @@
 package com.ragsprout.agent.service.rag;
 
-import com.ragsprout.agent.model.Chunk;
-import com.ragsprout.agent.model.RagResponse;
-import com.ragsprout.agent.service.generation.PromptService;
+import com.ragsprout.agent.domain.Chunk;
+import com.ragsprout.agent.domain.RagResponse;
+import com.ragsprout.agent.service.prompt.PromptService;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -12,7 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 知识库回答的引用校正与解析（旧 RagPipeline 与新 AgentService 共用）。
+ * 知识库回答的引用校正与解析（旧 RagService 与新 AgentService 共用）。
  * 包含：越界编号纠正、引用支持度重映射、相邻堆砌引用折叠，以及 [n] → CitationInfo 解析。
  */
 public final class CitationService {

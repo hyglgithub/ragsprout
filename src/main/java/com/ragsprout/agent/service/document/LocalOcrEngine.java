@@ -1,6 +1,6 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.config.OcrConfig;
+import com.ragsprout.agent.config.OcrProperties;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.imageio.ImageIO;
@@ -35,11 +35,11 @@ class LocalOcrEngine {
     private static final String SCRIPT_RESOURCE = "/ocr/win-ocr.ps1";
     private static final int MAX_BATCH = 8;
 
-    private final OcrConfig config;
+    private final OcrProperties config;
     private volatile Path scriptPath;
     private final AtomicBoolean warnedUnavailable = new AtomicBoolean(false);
 
-    LocalOcrEngine(OcrConfig config) {
+    LocalOcrEngine(OcrProperties config) {
         this.config = config;
     }
 

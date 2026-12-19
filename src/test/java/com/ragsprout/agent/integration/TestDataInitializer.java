@@ -1,6 +1,6 @@
 package com.ragsprout.agent.integration;
 
-import com.ragsprout.agent.client.MilvusClientWrapper;
+import com.ragsprout.agent.integration.MilvusVectorClient;
 import com.ragsprout.agent.service.embedding.EmbeddingService;
 import com.ragsprout.agent.service.retrieval.MilvusService;
 import org.junit.jupiter.api.Test;
@@ -21,7 +21,7 @@ class TestDataInitializer {
     private MilvusService milvusService;
 
     @Autowired
-    private MilvusClientWrapper milvusClientWrapper;
+    private MilvusVectorClient milvusClientWrapper;
 
     @Test
     void insertTestData() {

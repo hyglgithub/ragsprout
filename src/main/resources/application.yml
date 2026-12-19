@@ -4,7 +4,7 @@ spring:
   profiles:
     active: dev
   datasource:
-    url: jdbc:sqlite:data/ragsprout.db
+    url: jdbc:sqlite:data/ragsprout.db?busy_timeout=5000&transaction_mode=IMMEDIATE
     driver-class-name: org.sqlite.JDBC
     hikari:
       connection-init-sql: PRAGMA foreign_keys = ON
@@ -97,20 +97,8 @@ rewrite:
   enabled: true
   model: Qwen/Qwen2.5-7B-Instruct
 
-# Tool Calling Configuration
-tool:
-  enabled: true
-  model: Qwen/Qwen2.5-7B-Instruct
-
-# Intent Classification Configuration
-intent:
-  enabled: true
-  model: Qwen/Qwen2.5-7B-Instruct
-  confidence-threshold: 0.5
-
 # Agentic RAG Configuration
 agent:
-  enabled: true
   model: ${AGENT_MODEL:Qwen/Qwen3-32B}
   max-steps: 6
   tool-result-max-chars: 2000

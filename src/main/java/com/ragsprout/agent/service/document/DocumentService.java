@@ -1,6 +1,6 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.model.ParseResult;
+import com.ragsprout.agent.domain.ParseResult;
 import org.springframework.web.multipart.MultipartFile;
 
 public interface DocumentService {

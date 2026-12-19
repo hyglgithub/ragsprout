@@ -1,8 +1,8 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.client.SiliconFlowClient;
-import com.ragsprout.agent.config.SiliconFlowConfig;
-import com.ragsprout.agent.exception.RagException;
+import com.ragsprout.agent.integration.SiliconFlowClient;
+import com.ragsprout.agent.config.SiliconFlowProperties;
+import com.ragsprout.agent.common.exception.RagException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -45,7 +45,7 @@ public class ImageRecognitionService {
     private static final Pattern TITLE_LINE = Pattern.compile("^标题\\s*[:：]\\s*(.+)$");
 
     private final SiliconFlowClient client;
-    private final SiliconFlowConfig config;
+    private final SiliconFlowProperties config;
 
     public record ImageDescription(String text, String title) {}
 

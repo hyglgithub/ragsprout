@@ -1,8 +1,10 @@
 package com.ragsprout.agent.service.rewrite;
 
-import com.ragsprout.agent.client.SiliconFlowClient;
-import com.ragsprout.agent.config.RewriteConfig;
-import com.ragsprout.agent.model.ChatMessage;
+import com.ragsprout.agent.common.util.TextUtil;
+
+import com.ragsprout.agent.integration.SiliconFlowClient;
+import com.ragsprout.agent.config.RewriteProperties;
+import com.ragsprout.agent.domain.ChatMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -15,7 +17,7 @@ import java.util.List;
 public class QueryRewriter {
 
     private final SiliconFlowClient client;
-    private final RewriteConfig config;
+    private final RewriteProperties config;
 
     private static final String REWRITE_PROMPT = """
             你是一个查询改写助手。根据对话历史和用户的最新问题，
@@ -56,9 +58,9 @@ public class QueryRewriter {
         }
 
         try {
-            String historyText = com.ragsprout.agent.util.TextUtil.formatHistory(history,
-                    com.ragsprout.agent.util.TextUtil.CONTEXT_HISTORY_MAX_CHARS,
-                    com.ragsprout.agent.util.TextUtil.CONTEXT_HISTORY_MESSAGE_MAX_CHARS);
+            String historyText = TextUtil.formatHistory(history,
+                    TextUtil.CONTEXT_HISTORY_MAX_CHARS,
+                    TextUtil.CONTEXT_HISTORY_MESSAGE_MAX_CHARS);
             if (historyText.isEmpty()) {
                 historyText = "（无历史对话）";
             }

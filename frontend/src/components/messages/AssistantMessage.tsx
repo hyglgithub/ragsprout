@@ -55,10 +55,13 @@ export const AssistantMessage = memo(function AssistantMessage({
   const waiting = streaming && view.steps.length === 0 && !view.answer
   const summaryEntry = `${message.id}-summary`
   const webSummaryEntry = `${message.id}-web-sources`
+  // 含 Agent 工具步骤的消息由执行过程面板统一渲染思考与工具调用的交错时间线
+  const hasAgentSteps = message.blocks.some((block) => block.type === 'agent_step')
   return (
     <div className={styles.message}>
-      <AgentStepsPanel message={message} streaming={streaming} />
-      {refused ? null : (
+      {hasAgentSteps ? (
+        <AgentStepsPanel message={message} streaming={streaming} />
+      ) : refused ? null : (
         <ReplyArea
           message={message}
           view={view}

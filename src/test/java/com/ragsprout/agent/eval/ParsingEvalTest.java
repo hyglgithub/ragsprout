@@ -2,12 +2,12 @@ package com.ragsprout.agent.eval;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.ragsprout.agent.model.Chunk;
-import com.ragsprout.agent.model.ParseResult;
+import com.ragsprout.agent.domain.Chunk;
+import com.ragsprout.agent.domain.ParseResult;
 import com.ragsprout.agent.service.document.ChunkService;
 import com.ragsprout.agent.service.document.DocumentService;
 import com.ragsprout.agent.service.document.DocumentTitleService;
-import com.ragsprout.agent.util.TextUtil;
+import com.ragsprout.agent.common.util.TextUtil;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;

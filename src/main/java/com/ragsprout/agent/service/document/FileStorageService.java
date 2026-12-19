@@ -1,7 +1,7 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.config.FileStorageConfig;
-import com.ragsprout.agent.exception.RagException;
+import com.ragsprout.agent.config.FileStorageProperties;
+import com.ragsprout.agent.common.exception.RagException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -20,7 +20,7 @@ public class FileStorageService {
 
     private final Path storageRoot;
 
-    public FileStorageService(FileStorageConfig config) {
+    public FileStorageService(FileStorageProperties config) {
         this.storageRoot = Paths.get(config.getPath()).toAbsolutePath();
         try {
             Files.createDirectories(storageRoot);

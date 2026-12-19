@@ -2,16 +2,16 @@ package com.ragsprout.agent.eval;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.ragsprout.agent.client.MilvusClientWrapper;
-import com.ragsprout.agent.controller.DocumentController;
-import com.ragsprout.agent.model.ChatMessage;
-import com.ragsprout.agent.model.RagResponse;
-import com.ragsprout.agent.model.SearchResult;
+import com.ragsprout.agent.integration.MilvusVectorClient;
+import com.ragsprout.agent.api.controller.DocumentController;
+import com.ragsprout.agent.domain.ChatMessage;
+import com.ragsprout.agent.domain.RagResponse;
+import com.ragsprout.agent.domain.SearchResult;
 import com.ragsprout.agent.repository.DocumentRepository;
 import com.ragsprout.agent.service.document.FileStorageService;
 import com.ragsprout.agent.service.document.UrlImportService;
 import com.ragsprout.agent.service.embedding.EmbeddingService;
-import com.ragsprout.agent.service.rag.RagPipeline;
+import com.ragsprout.agent.service.rag.RagService;
 import com.ragsprout.agent.service.retrieval.HybridSearchService;
 import com.ragsprout.agent.service.rewrite.QueryRewriter;
 import com.sun.net.httpserver.HttpExchange;
@@ -49,12 +49,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * uploads a curated corpus (real + synthetic + URL-imported docs), runs the fixed QA manifest
  * through HybridSearchService, and writes eval/reports/retrieval.{json,md}.
  *
- * Answer/citation evaluation is included when -Deval.answers=true (calls the full RagPipeline;
+ * Answer/citation evaluation is included when -Deval.answers=true (calls the full RagService;
  * slower because of chat LLM calls).
  */
 @SpringBootTest(properties = {
         "milvus.collection-name=kb_eval_retrieval",
-        "spring.datasource.url=jdbc:sqlite:target/kb-retrieval-eval.db",
+        "spring.datasource.url=jdbc:sqlite:target/kb-retrieval-eval.db?busy_timeout=5000&transaction_mode=IMMEDIATE",
         "file.storage.path=target/kb-retrieval-eval-data/",
         "url-import.allow-private-hosts=true"
 })
@@ -66,12 +66,12 @@ class RetrievalEvalTest {
 
     @Autowired private DocumentController documentController;
     @Autowired private UrlImportService urlImportService;
-    @Autowired private MilvusClientWrapper milvusClient;
+    @Autowired private MilvusVectorClient milvusClient;
     @Autowired private DocumentRepository documentRepository;
     @Autowired private FileStorageService fileStorageService;
     @Autowired private EmbeddingService embeddingService;
     @Autowired private HybridSearchService hybridSearchService;
-    @Autowired private RagPipeline ragPipeline;
+    @Autowired private RagService ragPipeline;
     @Autowired private QueryRewriter queryRewriter;
 
     private JsonObject manifest;

@@ -1,7 +1,7 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.config.FileStorageConfig;
-import com.ragsprout.agent.exception.RagException;
+import com.ragsprout.agent.config.FileStorageProperties;
+import com.ragsprout.agent.common.exception.RagException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -20,7 +20,7 @@ class FileStorageServiceTest {
 
     @BeforeEach
     void setUp() {
-        FileStorageConfig config = new FileStorageConfig();
+        FileStorageProperties config = new FileStorageProperties();
         config.setPath(tempDir.toString());
         service = new FileStorageService(config);
     }

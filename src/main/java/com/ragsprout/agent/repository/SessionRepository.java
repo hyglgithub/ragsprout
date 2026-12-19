@@ -1,6 +1,6 @@
 package com.ragsprout.agent.repository;
 
-import com.ragsprout.agent.model.ChatMessage;
+import com.ragsprout.agent.domain.ChatMessage;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import lombok.RequiredArgsConstructor;
@@ -62,6 +62,14 @@ public class SessionRepository {
     public void saveMessage(String sessionId, String role, String content, List<?> citations,
                             String thinking, Integer thinkingSeconds, List<?> searchResults,
                             List<?> attachments, List<?> agentSteps) {
+        saveMessage(sessionId, role, content, citations, thinking, thinkingSeconds, null,
+                searchResults, attachments, agentSteps);
+    }
+
+    /** 保存消息；thinkingDurationMs 为最后一轮思考的精确耗时（毫秒），优先于整秒字段用于刷新后展示 */
+    public void saveMessage(String sessionId, String role, String content, List<?> citations,
+                            String thinking, Integer thinkingSeconds, Long thinkingDurationMs,
+                            List<?> searchResults, List<?> attachments, List<?> agentSteps) {
         String citationsJson = (citations != null && !citations.isEmpty())
                 ? gson.toJson(citations) : null;
         String searchResultsJson = (searchResults != null && !searchResults.isEmpty())
@@ -71,9 +79,9 @@ public class SessionRepository {
         String agentStepsJson = (agentSteps != null && !agentSteps.isEmpty())
                 ? gson.toJson(agentSteps) : null;
         jdbc.update(
-                "INSERT INTO messages (session_id, role, content, citations, thinking, thinking_seconds, search_results, attachments, agent_steps) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                sessionId, role, content, citationsJson, thinking, thinkingSeconds,
+                "INSERT INTO messages (session_id, role, content, citations, thinking, thinking_seconds, thinking_duration_ms, search_results, attachments, agent_steps) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                sessionId, role, content, citationsJson, thinking, thinkingSeconds, thinkingDurationMs,
                 searchResultsJson, attachmentsJson, agentStepsJson
         );
     }
@@ -138,7 +146,7 @@ public class SessionRepository {
 
     public List<Map<String, Object>> findMessagesBySessionId(String sessionId) {
         return jdbc.queryForList(
-                "SELECT role, content, citations, thinking, thinking_seconds, search_results, attachments, agent_steps, interrupted, created_at FROM messages " +
+                "SELECT role, content, citations, thinking, thinking_seconds, thinking_duration_ms, search_results, attachments, agent_steps, interrupted, created_at FROM messages " +
                 "WHERE session_id = ? ORDER BY id ASC",
                 sessionId
         );

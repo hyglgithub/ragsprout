@@ -1,6 +1,6 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.util.TextUtil;
+import com.ragsprout.agent.common.util.TextUtil;
 
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;

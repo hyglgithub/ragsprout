@@ -3,9 +3,9 @@ package com.ragsprout.agent.eval;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.ragsprout.agent.client.MilvusClientWrapper;
-import com.ragsprout.agent.config.UrlImportConfig;
-import com.ragsprout.agent.exception.RagException;
+import com.ragsprout.agent.integration.MilvusVectorClient;
+import com.ragsprout.agent.config.UrlImportProperties;
+import com.ragsprout.agent.common.exception.RagException;
 import com.ragsprout.agent.repository.DocumentRepository;
 import com.ragsprout.agent.service.document.FileStorageService;
 import com.ragsprout.agent.service.document.UrlImportService;
@@ -51,10 +51,10 @@ class UrlImportEvalTest {
     private FileStorageService fileStorageService;
 
     @Autowired
-    private MilvusClientWrapper milvusClient;
+    private MilvusVectorClient milvusClient;
 
     @Autowired
-    private UrlImportConfig urlImportConfig;
+    private UrlImportProperties urlImportConfig;
 
     private HttpServer server;
     private int port;

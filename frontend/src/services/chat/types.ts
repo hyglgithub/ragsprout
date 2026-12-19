@@ -55,6 +55,8 @@ export type ThinkingPart = {
   endedAt?: number
   /** 仅有耗时、没有事件时间时保存秒数。 */
   elapsedSeconds?: number
+  /** 历史消息恢复的精确耗时（毫秒），优先于 elapsedSeconds */
+  durationMs?: number
 }
 
 /** 文本块：text_delta 累积，citations_delta 追加引用 */

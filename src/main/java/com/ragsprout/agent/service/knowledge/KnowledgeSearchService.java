@@ -1,6 +1,6 @@
 package com.ragsprout.agent.service.knowledge;
 
-import com.ragsprout.agent.model.SearchResult;
+import com.ragsprout.agent.domain.SearchResult;
 import com.ragsprout.agent.repository.DocumentRepository;
 import com.ragsprout.agent.service.embedding.EmbeddingService;
 import com.ragsprout.agent.service.retrieval.MilvusService;

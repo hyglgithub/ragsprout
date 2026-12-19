@@ -12,10 +12,10 @@ mvn clean package -DskipTests
 mvn test
 
 # Run a single test class
-mvn test -Dtest=RagPipelineTest
+mvn test -Dtest=RagServiceTest
 
 # Run a single test method
-mvn test -Dtest=RagPipelineTest#testExecute
+mvn test -Dtest=RagServiceTest#testExecute
 
 # Run the application
 mvn spring-boot:run
@@ -24,12 +24,12 @@ mvn spring-boot:run
 mvn spring-boot:run -Dspring-boot.run.profiles=dev
 
 # Fast local stack launcher (existing untracked start.sh, not in git)
-bash start.sh            # ensure Docker/Milvus + backend jar (JDK 17, UTF-8 flags) + frontend + health check
+bash start.sh            # ensure Docker/Milvus + backend jar (JDK 21, UTF-8 flags) + frontend + health check
 bash start.sh status     # show Milvus / backend / frontend status
 bash start.sh stop       # stop backend + frontend (containers stay up)
 ```
 
-`start.sh` is a **local-only** launcher excluded via `.git/info/exclude` (do not `git add -f` it). It embeds local API keys, defaults `AGENT_MODEL=Qwen/Qwen3-30B-A3B-Instruct-2507`, starts the backend from `target/ragsprout-1.0.0-SNAPSHOT.jar` with `-Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8` (required for Milvus BM25 with Chinese queries on Windows), and starts the frontend if needed.
+`start.sh` is a **local-only** launcher excluded via `.git/info/exclude` (do not `git add -f` it). It embeds local API keys, defaults `AGENT_MODEL=deepseek-ai/DeepSeek-V4.1-Flash`, starts the backend from `target/ragsprout-1.0.0-SNAPSHOT.jar` with `-Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8` (required for Milvus BM25 with Chinese queries on Windows), and starts the frontend if needed.
 
 Integration tests (`RagIntegrationTest`, `EndToEndTest`, `TestDataInitializer`, `ProductionFeaturesTest`, `RagSproutApplicationTests`) run under the `test` profile (`src/test/resources/application-test.yml`): isolated SQLite file `target/ragsprout-test.db`, storage under `target/test-data/`, Milvus collection `customer_service_chunks_test` and a test auth token path — they never touch the live database/collection. Live LLM tests need `SILICONFLOW_API_KEY` (RagIntegrationTest skips via `assumeTrue` when unset); `TestDataInitializer` deletes its own `faq-001` rows.
 
@@ -44,7 +44,7 @@ It asserts per-question tool-call counts (multi-hop/compare/cross-source ≥2), 
 
 ## Required Environment
 
-- **Java 17**
+- **Java 21**
 - **Maven** (wrapper not included, use system `mvn`)
 - **SILICONFLOW_API_KEY** — required for all LLM/embedding/rerank API calls
 - **Docker** — for Milvus infrastructure (`docker-compose.yml` starts Milvus + etcd + RustFS + Attu)
@@ -55,37 +55,32 @@ Agentic RAG platform built on Spring Boot 3.2.5. Answers questions through a uni
 
 Base package: `com.ragsprout.agent`. Runs on port 8080. Uses Lombok (`@Data`, `@RequiredArgsConstructor`, `@Slf4j`) throughout — no manual getters/setters/constructors. JSON serialization via Gson (not Jackson).
 
-### Core Pipeline
+### Core Pipeline (Pi agent core)
 
-**Default path (`agent.enabled=true`): `RagPipeline` delegates to `AgentService`.**
+The application is **agent-driven**: `RagService` is a thin facade delegating every `/api/rag/query` and `/api/rag/stream` call to `PiAgentService` (`com.ragsprout.agent.core`), the single execution core built on the vendored pi-agent-java runtime (`dev.pi.agent.AgentLoop` + `dev.pi.ai` streaming model API). The old hand-written `AgentService` loop, `FunctionCallService` and legacy RagPipeline intent routing have been removed.
 
-1. **Session memory** — load conversation history (sliding window) + persisted summary
-2. **Short-greeting fast path** — rule-based (`IntentClassifier.isGreetingFastPath`, ≤6 chars) only when no `docIds` and `search=false`; otherwise always enter the agent loop
-3. **Agent loop** (`AgentService`): each round streams an LLM request with tools; `SiliconFlowClient.streamChatWithTools()` accumulates `delta.tool_calls` fragments and streams content/reasoning. Rounds with tool calls execute all calls in parallel (read-only), emit `step` events (`running` → `success`/`error`), feed truncated results back as `role=tool` messages; rounds without tool calls stream the final answer (`token` events). After `agent.max-steps` tool rounds, a forced no-tools call produces the final answer.
-   - Tools: `search_knowledge` (raw hybrid-search chunks with `refIndex`, no nested LLM), `list_documents`, `read_document` (chunk_order paging), `get_chunk_context`, `getOrderStatus`, `getUserAnnualLeave`; plus request-gated `web_search` (DeepSeek `/tools/search`) and `fetch_url` (DeepSeek `/tools/fetch`) only when the request field `search=true` (the frontend "联网搜索" toggle). With `search=false` these tools are absent from definitions and rejected again at execution time (per-request `ToolContext`, no global state).
-   - Results are truncated to `agent.tool-result-max-chars` (2000) each and an oldest-first cumulative `agent.context-budget-chars` (30000) budget.
-   - `SourceRegistry` is a per-request global citation registry: knowledge hits across all steps are deduped by document/chunk and numbered `[refIndex]`; final answer citations reuse the existing normalization logic (`CitationService`). Web/business results do not take `[n]` numbers.
-   - SSE `onTimeout/onError/onCompletion`/send failures flip a per-request cancel flag checked before every LLM round and tool execution; interrupted streams persist the partial answer + completed steps (running steps normalized to `error`).
-   - Intermediate-round reasoning attaches to the first step of that round (folded in UI); only the final round's reasoning is emitted as `thinking` events.
-4. **Persistence**: `messages.agent_steps` stores step JSON (tool, args summary, status, duration, hits, top hit source names `hitSources`, web sources, reasoning — not full tool text); merged knowledge hits reuse `messages.search_results`; interrupted turns set `messages.interrupted=1` so refresh restores the interrupted state. Cross-turn session memory/summary keeps only user question + final answer + thinking; intermediate tool messages are never persisted into history. `replaceLastTurn` deletes the previous turn including steps.
-
-**Legacy path (`agent.enabled=false`)** is preserved for rollback/A-B: `IntentClassifier` routes knowledge/tool/chitchat/clarification; knowledge runs query rewrite → embed → hybrid search → rerank → `FunctionCallService.chatWithTools()`; tool path calls `chatWithTools()` directly; chitchat/clarification use the classifier reply (`IntentClassifier` hybrid rules + LLM). Attachments (`docIds`) skip intent routing and scope retrieval to `doc_id in [...]` with global fallback. History in prompts is bounded by `TextUtil.formatHistory()`.
+1. **Session memory** — load conversation history (sliding window) + persisted summary; short-greeting fast path (`PiAgentSupport.isGreetingFastPath`) only when no `docIds` and `search=false`.
+2. **Pi agent loop** (`PiAgentService` → `AgentLoop.agentLoop`): each request builds `Model` (provider `siliconflow`, `Models.API_OPENAI`, `reasoning(true)`, thinking → `ThinkingLevel.MEDIUM` + maxTokens 8192, else `OFF` + 2048; `OpenAiCompletions` local patch sends `enable_thinking` for SiliconFlow) and a fresh `AgentContext`/`AgentLoopConfig` (blocking loop runs asynchronously; per-request state, safe for concurrent requests).
+   - **Native tools** (`core/tool`): `PiTool extends AgentTool` with `requiresWebSearch/readOnly/category` metadata; `PiToolCatalog` assembles per-request tools from `ToolRegistry` domain `ToolHandler` beans via `PiToolAdapter` (the only tool extension path) (JSON-Schema conversion, cancellation/web gate, truncation, structured `details`); `UseSkillTool` lets the model load skills. Web tools remain in runtime tools to reject forged calls with “联网搜索未开启” but `requestStreamFn` strips them from model-visible `Context.tools` when `search=false`.
+   - **Skills** (`core/skill` + `src/main/resources/pi/skills/*/SKILL.md`): `PiSkillRegistry` loads SKILL.md frontmatter (`name/description/auto-load/allowed-tools`) from the single classpath location `classpath*:pi/skills/*/SKILL.md` (source: `src/main/resources/pi/skills/`; no external dir). Built-ins: `knowledge-qa` (auto-loaded RAG/citation/multi-hop playbook), `business-data`, `comparison-multihop`, `web-research` (hidden from catalog when `search=false`). System prompt = generic agent conventions + auto-loaded skill instructions + optional skill catalog (`use_skill` loads a skill's instructions into the tool result).
+   - **Hooks** (`AgentLoopConfig`): `prepareNextTurn` clears tools and injects forced no-tool final prompt after `max-steps`; `transformContext` appends the “先…再…” multi-hop reminder and enforces `context-budget-chars` (oldest tool results truncated first); `afterToolCall` marks tool error results; `shouldStopAfterTurn` ends the forced final turn. Per-tool results are truncated to `tool-result-max-chars` (2000).
+   - **Event bridge**: `MessageUpdate` Text/Thinking deltas → `onToken`/`onThinking` (final-round reasoning before content; intermediate tool-round reasoning attaches to the first step only); `ToolExecutionStart/End` → `AgentStep` running/success/error + `enrichStep` + `onSearch` ordered by `refIndex`; `MessageEnd` accumulates usage (input+cacheRead+cacheWrite / output) and errors; ERROR persists partial turn then surfaces `onError`; cancellation/ABORTED persists partial answer + steps and returns silently.
+   - **Citations**: `SourceRegistry` is per-request; knowledge hits deduped by document/chunk and numbered `[refIndex]`; final answer normalized/parsed via `CitationService`; web/business results never get `[n]`.
+   - **Output protocol**: SSE events unchanged — `thinking`, `search`, `step`, `token`, `done`, `error`; `StreamController` maps `RagService.StreamCallback` and flips cancel on timeout/error/completion/send failure.
+3. **Persistence**: `messages.agent_steps` stores steps JSON (tool, args summary, status, duration, hits, `hitSources`, web sources, reasoning); merged knowledge hits reuse `messages.search_results`; interrupted turns set `messages.interrupted=1`; `replaceLastTurn` deletes previous turn including steps; cross-turn memory keeps only user question + final answer + thinking.
 
 ### Key Service Boundaries
 
 - **`SiliconFlowClient`** — sole gateway to all SiliconFlow APIs (embed, chat, stream, rerank, tool calling, audio transcription, image vision). All external HTTP calls go through here via OkHttp. All non-stream calls go through `executeWithRetry()`: 408/429/5xx and network errors are retried 3 times with configurable backoff; other 4xx fail fast (`RagException.retryable`). Streaming calls retry transient failures only while no token/thinking has been emitted. Stream requests use `stream_options.include_usage` so the final chunk reports prompt/completion tokens. `vision()` posts OpenAI-compatible multimodal `content` (`image_url` data URL + text prompt) to `/chat/completions`.
-- **`MilvusClientWrapper`** — sole gateway to Milvus. Auto-creates collection with HNSW (dense) + SPARSE_INVERTED_INDEX (BM25) indexes on startup. Provides both `search()` (dense vector) and `bm25Search()` (sparse BM25 via Milvus built-in function), each with an optional filter expression. All reads use `ConsistencyLevel.STRONG`; writes do not call `flush()` (manual flush triggered Milvus's flush rate limiter and slowed uploads/deletes). `deleteByDocId`/`queryByDocId` validate doc ids against `[A-Za-z0-9_-]{1,64}` before building `doc_id == "..."` filters (rejects other ids with `INVALID_DOC_ID`); `queryByPrimaryKey` throws `CHUNK_NOT_FOUND` (404) for missing chunks.
+- **`MilvusVectorClient`** (`integration`) — sole gateway to Milvus. Auto-creates collection with HNSW (dense) + SPARSE_INVERTED_INDEX (BM25) indexes on startup. Provides both `search()` (dense vector) and `bm25Search()` (sparse BM25 via Milvus built-in function), each with an optional filter expression. All reads use `ConsistencyLevel.STRONG`; writes do not call `flush()` (manual flush triggered Milvus's flush rate limiter and slowed uploads/deletes). `deleteByDocId`/`queryByDocId` validate doc ids against `[A-Za-z0-9_-]{1,64}` before building `doc_id == "..."` filters (rejects other ids with `INVALID_DOC_ID`); `queryByPrimaryKey` throws `CHUNK_NOT_FOUND` (404) for missing chunks.
 - **`SessionMemoryService`** — sessions and messages persisted in SQLite (`data/ragsprout.db`, tables: `sessions`, `messages`, `documents`). `SummaryMemoryService` hydrates recent messages + the persisted summary from SQLite on cache miss, compresses older messages asynchronously (single daemon thread, per-session guard) when estimated tokens exceed `memory.tokenThreshold`, and persists the summary to `sessions.summary`. Deleting a session clears both SQLite rows (messages explicitly deleted) and the in-memory cache.
-- **`FunctionCallService`** — legacy 2-round tool calling used only when `agent.enabled=false`.
-- **`AgentService`** — unified agent loop (streaming tool calling, parallel tool execution, gating, truncation/budget, cancellation, step events, global citation registry, persistence). Exposed via `RagPipeline` dispatch for both `/api/rag/stream` and `/api/rag/query` (sync response includes `steps` and `webSources`).
+- **`PiAgentService`** — the single Pi agent core (vendored `dev.pi.agent.AgentLoop`): model streaming, parallel tool execution, skills, step events, citation registry, truncation/budget, cancellation and persistence. `RagService` exposes it for both `/api/rag/stream` and `/api/rag/query` (sync response includes `steps` and `webSources`).
 - **`DeepSeekWebClient`** — sole gateway to DeepSeek Search/Fetch APIs (`POST {baseUrl}/tools/search` and `/tools/fetch`), using `DEEPSEEK_API_KEY` (default empty via `${DEEPSEEK_API_KEY:}`); retries 408/429/5xx/network up to `agent.web-search.max-retries`, maps 402→"联网搜索额度不足", never logs the key. Web tools are only reachable with request `search=true`.
 - **`ToolContext` / `SourceRegistry`** — per-request execution context (original question, attachment `docIds`, web-enabled flag, citation registry) so concurrent requests are isolated.
 
 ### Tool Calling Pattern
 
-Tools implement `ToolHandler` (`getDefinition()`, `execute(args)` and optional `execute(args, ToolContext)`), registered via `ToolRegistry` `@PostConstruct`. Flags: `agentOnly()` (excluded from legacy FunctionCallService), `legacyOnly()` (excluded from agent; used by the old `SearchKnowledgeBaseTool` nested-RAG tool), `requiresWebSearch()` (registered/executed only when request `search=true`). `ToolRegistry.getToolDefinitionsForAgent(webEnabled)` / `getAgentHandlers(webEnabled)` enforce definition-level gating; `AgentService` re-checks `requiresWebSearch()` at execution time.
-
-Registered tools: `search_knowledge`, `list_documents`, `read_document`, `get_chunk_context`, `web_search`, `fetch_url`, `getOrderStatus`, `getUserAnnualLeave` (+ legacy-only `searchKnowledgeBase`). `FunctionCallService.chatWithTools()` checks `!config.isEnabled()` — legacy tool calling is skipped when `tool.enabled=false`.
+Domain tools implement `ToolHandler` (`getDefinition()`, `execute(args)` and optional `execute(args, ToolContext)`, plus metadata `category()/readOnly()/requiresWebSearch()`); any `@Component ToolHandler` bean is auto-collected by `ToolRegistry` (no manual `@PostConstruct` registration), and the Pi core adapts them to native `PiTool` (`AgentTool`) through `PiToolCatalog` / `PiToolAdapter`. This is the single tool extension entry point (no provider SPI). `requiresWebSearch()` gates network tools per request (`search=true`). Registered domain tools: `search_knowledge`, `list_documents`, `read_document`, `get_chunk_context`, `web_search`, `fetch_url`, `getOrderStatus`, `getUserAnnualLeave`; plus native `use_skill` for model-initiated skill loading. Extension guide: `docs/EXTENDING.md`.
 
 ### Document Parsing & Chunking
 
@@ -194,7 +189,7 @@ docker-compose up -d
 
 ### Milvus Collection Schema
 
-Auto-created on startup (`MilvusClientWrapper`): fields are `id` (Int64 PK, auto), `chunk_text` (VarChar 8192, analyzer enabled), `text_dense` (FloatVector 4096-dim, HNSW/COSINE), `text_sparse` (SparseFloatVector, SPARSE_INVERTED_INDEX/BM25 via built-in `bm25_fn` function), `doc_id` (VarChar 64), `source` (VarChar 256), `source_url` (VarChar 512).
+Auto-created on startup (`MilvusVectorClient`): fields are `id` (Int64 PK, auto), `chunk_text` (VarChar 8192, analyzer enabled), `text_dense` (FloatVector 4096-dim, HNSW/COSINE), `text_sparse` (SparseFloatVector, SPARSE_INVERTED_INDEX/BM25 via built-in `bm25_fn` function), `doc_id` (VarChar 64), `source` (VarChar 256), `source_url` (VarChar 512).
 
 SQLite (`schema.sql`, migrated on startup by `SQLiteConfig`): `sessions` (with `summary`), `messages` (with `citations`, `thinking`, `thinking_seconds`, `search_results`, `attachments`, `agent_steps`, `interrupted`), `documents`, `knowledge_folders`, and `chunk_order(doc_id, milvus_id, position)` which preserves chunk display order when an edit assigns a new Milvus primary key. `/api/rag/sessions/{id}/messages` returns `agentSteps` for assistant messages so the frontend restores the execution-steps panel and web sources after refresh. `ChunkOrderBackfill` backfills missing `chunk_order` rows from Milvus on startup, and `updateChunk` snapshots the pre-upsert id order for legacy documents. Document/folder names are limited to both character length limits and 250 UTF-8 bytes (Milvus `source` is VarChar(256) bytes); Milvus `source` writes are byte-truncated with `TextUtil.truncateUtf8`.
 
@@ -228,7 +223,7 @@ An optional `filterExpr` (e.g. `doc_id in ["..."]` for chat attachments) is pass
 
 ### Performance
 - **Retry logic**: `SiliconFlowClient.executeWithRetry()` — exponential backoff starting at `siliconflow.retry-base-delay-ms` (default 1000ms, 1x/2x/4x) on all LLM calls (`embed`, all `chat` overloads, `chatWithMessages`, `chatWithTools`, `rerank`, `transcribe`, `vision`). Retries 408/429/5xx and I/O errors; 400/401/403/404 fail fast. Streaming calls retry transient failures up to 3 times only before any token/thinking is emitted.
-- **Token usage**: stream requests include `stream_options.include_usage`; `RagResponse.usage` carries prompt/completion/total tokens and `RagPipeline` logs per-turn usage.
+- **Token usage**: stream requests include `stream_options.include_usage`; `RagResponse.usage` carries prompt/completion/total tokens and `RagService` logs per-turn usage.
 - **Error surface**: SSE `error` events map raw upstream failures (429/401/5xx/truncated stream/timeout) to concise Chinese messages and log the original exception.
 - **SSE timeout**: configurable via `rag.stream-timeout-ms` (default 300000).
 

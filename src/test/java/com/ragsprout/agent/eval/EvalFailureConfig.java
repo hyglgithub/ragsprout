@@ -1,8 +1,8 @@
 package com.ragsprout.agent.eval;
 
-import com.ragsprout.agent.client.SiliconFlowClient;
-import com.ragsprout.agent.config.SiliconFlowConfig;
-import com.ragsprout.agent.exception.RagException;
+import com.ragsprout.agent.integration.SiliconFlowClient;
+import com.ragsprout.agent.config.SiliconFlowProperties;
+import com.ragsprout.agent.common.exception.RagException;
 import com.ragsprout.agent.service.embedding.EmbeddingService;
 import com.ragsprout.agent.service.embedding.EmbeddingServiceImpl;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -20,7 +20,7 @@ public class EvalFailureConfig {
 
     @Bean
     @Primary
-    public EmbeddingService failingEmbeddingService(SiliconFlowClient client, SiliconFlowConfig config) {
+    public EmbeddingService failingEmbeddingService(SiliconFlowClient client, SiliconFlowProperties config) {
         EmbeddingService delegate = new EmbeddingServiceImpl(client, config);
         return new EmbeddingService() {
             @Override

@@ -1,7 +1,7 @@
 package com.ragsprout.agent.service.retrieval;
 
-import com.ragsprout.agent.client.MilvusClientWrapper;
-import com.ragsprout.agent.model.SearchResult;
+import com.ragsprout.agent.integration.MilvusVectorClient;
+import com.ragsprout.agent.domain.SearchResult;
 import io.milvus.v2.service.vector.response.SearchResp;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,7 +17,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class MilvusServiceImpl implements MilvusService {
 
-    private final MilvusClientWrapper milvusClient;
+    private final MilvusVectorClient milvusClient;
 
     @Override
     public long insertChunks(List<Map<String, Object>> rows) {

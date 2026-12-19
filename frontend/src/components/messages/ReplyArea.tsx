@@ -70,8 +70,12 @@ export const ReplyArea = memo(function ReplyArea({
   const [open, setOpen] = useState(streaming)
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
-  // 未记录请求开关时，按是否有思考内容显示标题。
-  const thinking = message.thinking ?? view.steps.some((step) => step.type === 'thinking')
+  // 只有真正收到思考内容，或开启思考且仍在等待/流式生成时才显示思考标题，
+  // 避免非思考模型返回空 reasoning 时出现“已思考（用时 1 秒）”却没有任何内容。
+  const hasThinking = view.steps.some(
+    (step) => step.type === 'thinking' && step.blocks.some((block) => block.thinking.trim())
+  )
+  const thinking = hasThinking || (streaming && message.thinking === true && !hasResponse)
   const title = thinking ? getAreaTitle(view, streaming, Date.now(), hasResponse) : null
   const stopped = !streaming && !hasResponse
   // 完成后检索来源统一由正文下方「参考资料」入口展示，避免同一计数出现两次

@@ -8,7 +8,7 @@ import {
 } from '../../services/chat/branches.js'
 import { selectMessageVersion } from '../../services/chat/store.js'
 import type { Session } from '../../services/chat/types.js'
-import { closeSearchPanel } from '../search/searchPanelState.js'
+import { closeSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
 import { AssistantMessage } from './AssistantMessage.js'
 import { ScrollIndexNav, type ScrollIndexNavItem } from '../base/ScrollIndexNav.js'
 import { ScrollToBottomContext } from './scrollContext.js'
@@ -46,6 +46,8 @@ export const MessageList = ({
 }) => {
   const isMobile = useIsMobile()
   const t = useTranslate()
+  // 右侧搜索结果面板打开时收起问题导航，避免导航浮在面板上
+  const searchPanelOpen = useSearchPanel((state) => state.entry !== null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const stickyRef = useRef(true)
@@ -197,7 +199,7 @@ export const MessageList = ({
         </div>
         {footer}
       </div>
-      {!isMobile && navItems.length > 1 ? (
+      {!isMobile && !searchPanelOpen && navItems.length > 1 ? (
         <ScrollIndexNav items={navItems} scrollRef={scrollRef} />
       ) : null}
     </ScrollToBottomContext.Provider>

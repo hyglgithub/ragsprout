@@ -1,7 +1,7 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.model.Chunk;
-import com.ragsprout.agent.util.TextUtil;
+import com.ragsprout.agent.domain.Chunk;
+import com.ragsprout.agent.common.util.TextUtil;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;

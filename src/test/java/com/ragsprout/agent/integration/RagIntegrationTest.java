@@ -1,7 +1,7 @@
 package com.ragsprout.agent.integration;
 
-import com.ragsprout.agent.model.RagResponse;
-import com.ragsprout.agent.service.rag.RagPipeline;
+import com.ragsprout.agent.domain.RagResponse;
+import com.ragsprout.agent.service.rag.RagService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class RagIntegrationTest {
 
     @Autowired
-    private RagPipeline ragPipeline;
+    private RagService ragPipeline;
 
     @Test
     void testEndToEndRagFlow() {

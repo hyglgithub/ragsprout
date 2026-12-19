@@ -1,7 +1,7 @@
 package com.ragsprout.agent.service.embedding;
 
-import com.ragsprout.agent.client.SiliconFlowClient;
-import com.ragsprout.agent.config.SiliconFlowConfig;
+import com.ragsprout.agent.integration.SiliconFlowClient;
+import com.ragsprout.agent.config.SiliconFlowProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
@@ -18,7 +18,7 @@ class EmbeddingServiceTest {
     private SiliconFlowClient client;
 
     @Mock
-    private SiliconFlowConfig config;
+    private SiliconFlowProperties config;
 
     private EmbeddingService embeddingService;
 

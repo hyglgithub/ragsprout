@@ -1,7 +1,7 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.exception.RagException;
-import com.ragsprout.agent.model.ParseResult;
+import com.ragsprout.agent.common.exception.RagException;
+import com.ragsprout.agent.domain.ParseResult;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 

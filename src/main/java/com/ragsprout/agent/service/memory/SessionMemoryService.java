@@ -1,6 +1,6 @@
 package com.ragsprout.agent.service.memory;
 
-import com.ragsprout.agent.model.ChatMessage;
+import com.ragsprout.agent.domain.ChatMessage;
 
 import java.util.List;
 

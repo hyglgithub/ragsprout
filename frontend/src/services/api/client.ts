@@ -481,12 +481,14 @@ export async function* streamMessage(
     message: { id: sessionId ?? 'ragsprout', model: body.model, usage: ZERO_USAGE },
   }
 
-  // 后端先发 thinking（启用思考时），再发 token；对应到 chat-demo 的思考块 + 正文块
+  // 后端每轮先发 thinking（启用思考时），再发 step / token；对应到各轮的思考块、步骤块与正文块
   let nextIndex = 0
   let blockIndex = -1
   let blockKind: 'none' | 'thinking' | 'text' = 'none'
   let lastTextBlockIndex = -1
   let answerLength = 0
+  // 本轮思考已通过 thinking 事件流式下发：工具步骤不再重复携带 reasoning
+  let sawThinkingThisRound = false
 
   for await (const { event, data } of readServerSentEvents(response.body, signal)) {
     if (event === 'search') {
@@ -540,6 +542,13 @@ export async function* streamMessage(
         throw new ApiError('protocol', data)
       }
       if (payload && typeof payload.tool === 'string') {
+        // 第二轮思考开始前，先结束本轮思考块，让思考与工具步骤在同一条时间线上按顺序排列
+        const streamedReasoning = sawThinkingThisRound
+        sawThinkingThisRound = false
+        if (blockKind === 'thinking') {
+          yield { type: 'content_block_stop', index: blockIndex }
+          blockKind = 'none'
+        }
         yield {
           type: 'agent_step',
           step: {
@@ -561,7 +570,9 @@ export async function* streamMessage(
             results: Array.isArray(payload.results) ? payload.results : null,
             error: payload.error ?? null,
             durationMs: typeof payload.durationMs === 'number' ? payload.durationMs : null,
-            reasoning: payload.reasoning ?? null,
+            reasoning: streamedReasoning ? null : (payload.reasoning ?? null),
+            reasoningDurationMs:
+              typeof payload.reasoningDurationMs === 'number' ? payload.reasoningDurationMs : null,
           },
         }
       }
@@ -584,6 +595,7 @@ export async function* streamMessage(
           content_block: { type: 'thinking', thinking: '', signature: '' },
         }
       }
+      sawThinkingThisRound = true
       yield {
         type: 'content_block_delta',
         index: blockIndex,
@@ -599,6 +611,7 @@ export async function* streamMessage(
       if (blockKind !== 'text') {
         if (blockKind === 'thinking') {
           yield { type: 'content_block_stop', index: blockIndex }
+          sawThinkingThisRound = false
         }
         blockIndex = nextIndex++
         lastTextBlockIndex = blockIndex

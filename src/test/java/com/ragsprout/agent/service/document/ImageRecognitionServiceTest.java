@@ -1,8 +1,8 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.client.SiliconFlowClient;
-import com.ragsprout.agent.config.SiliconFlowConfig;
-import com.ragsprout.agent.exception.RagException;
+import com.ragsprout.agent.integration.SiliconFlowClient;
+import com.ragsprout.agent.config.SiliconFlowProperties;
+import com.ragsprout.agent.common.exception.RagException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -22,13 +22,13 @@ import static org.mockito.Mockito.*;
 class ImageRecognitionServiceTest {
 
     private SiliconFlowClient client;
-    private SiliconFlowConfig config;
+    private SiliconFlowProperties config;
     private ImageRecognitionService service;
 
     @BeforeEach
     void setUp() {
         client = mock(SiliconFlowClient.class);
-        config = new SiliconFlowConfig();
+        config = new SiliconFlowProperties();
         config.setVisionModel("Qwen/Qwen3-VL-8B-Instruct");
         config.setVisionMaxTokens(1024);
         config.setVisionEnabled(true);

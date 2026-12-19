@@ -1,13 +1,13 @@
 package com.ragsprout.agent.eval;
 
 import com.google.gson.JsonObject;
-import com.ragsprout.agent.client.MilvusClientWrapper;
-import com.ragsprout.agent.client.SiliconFlowClient;
-import com.ragsprout.agent.config.SiliconFlowConfig;
-import com.ragsprout.agent.controller.AsyncDocumentController;
-import com.ragsprout.agent.controller.DocumentController;
-import com.ragsprout.agent.exception.RagException;
-import com.ragsprout.agent.model.SearchResult;
+import com.ragsprout.agent.integration.MilvusVectorClient;
+import com.ragsprout.agent.integration.SiliconFlowClient;
+import com.ragsprout.agent.config.SiliconFlowProperties;
+import com.ragsprout.agent.api.controller.AsyncDocumentController;
+import com.ragsprout.agent.api.controller.DocumentController;
+import com.ragsprout.agent.common.exception.RagException;
+import com.ragsprout.agent.domain.SearchResult;
 import com.ragsprout.agent.repository.DocumentRepository;
 import com.ragsprout.agent.service.document.AsyncDocumentService;
 import com.ragsprout.agent.service.document.FileStorageService;
@@ -43,7 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest(properties = {
         "milvus.collection-name=kb_eval_robustness",
-        "spring.datasource.url=jdbc:sqlite:target/kb-robustness-eval.db",
+        "spring.datasource.url=jdbc:sqlite:target/kb-robustness-eval.db?busy_timeout=5000&transaction_mode=IMMEDIATE",
         "file.storage.path=target/kb-robustness-eval-data/",
         "url-import.allow-private-hosts=true",
         "async-upload.workers=2"
@@ -57,7 +57,7 @@ class RobustnessEvalTest {
     @Autowired private DocumentController documentController;
     @Autowired private AsyncDocumentController asyncDocumentController;
     @Autowired private AsyncDocumentService asyncDocumentService;
-    @Autowired private MilvusClientWrapper milvusClient;
+    @Autowired private MilvusVectorClient milvusClient;
     @Autowired private DocumentRepository documentRepository;
     @Autowired private FileStorageService fileStorageService;
     @Autowired private EmbeddingService embeddingService;
@@ -197,7 +197,7 @@ class RobustnessEvalTest {
         // embedding failure exposes typed error
         SiliconFlowClient failingClient = mock(SiliconFlowClient.class);
         when(failingClient.embed(anyList())).thenThrow(new RuntimeException("embed simulated failure"));
-        SiliconFlowConfig cfg = new SiliconFlowConfig();
+        SiliconFlowProperties cfg = new SiliconFlowProperties();
         EmbeddingServiceImpl failingEmbedding = new EmbeddingServiceImpl(failingClient, cfg);
         try {
             failingEmbedding.embedBatch(List.of("x", "y"));

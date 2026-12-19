@@ -1,6 +1,6 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.model.ParseResult;
+import com.ragsprout.agent.domain.ParseResult;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFTable;

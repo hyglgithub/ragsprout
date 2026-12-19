@@ -121,6 +121,7 @@ type BackendAgentStep = {
   error?: string | null
   durationMs?: number | null
   reasoning?: string | null
+  reasoningDurationMs?: number | null
 }
 
 type BackendMessageRow = {
@@ -130,6 +131,7 @@ type BackendMessageRow = {
   citations?: BackendCitation[] | null
   thinking?: string | null
   thinkingSeconds?: number | null
+  thinkingDurationMs?: number | null
   searchResults?: BackendSearchHit[] | null
   agentSteps?: BackendAgentStep[] | null
   interrupted?: boolean | number | null
@@ -256,6 +258,8 @@ export const loadSession = async (id: string): Promise<Session | undefined> => {
         error: step.error ?? null,
         durationMs: typeof step.durationMs === 'number' ? step.durationMs : null,
         reasoning: step.reasoning ?? null,
+        reasoningDurationMs:
+          typeof step.reasoningDurationMs === 'number' ? step.reasoningDurationMs : null,
       })
     }
     // 智能搜索命中的文档：还原为搜索工具块，刷新后仍显示来源汇总与来源卡片
@@ -287,9 +291,11 @@ export const loadSession = async (id: string): Promise<Session | undefined> => {
         type: 'thinking',
         thinking: row.thinking ?? '',
         signature: '',
-        ...(typeof row.thinkingSeconds === 'number'
-          ? { elapsedSeconds: row.thinkingSeconds }
-          : {}),
+        ...(typeof row.thinkingDurationMs === 'number'
+          ? { durationMs: row.thinkingDurationMs }
+          : typeof row.thinkingSeconds === 'number'
+            ? { elapsedSeconds: row.thinkingSeconds }
+            : {}),
       })
     }
     blocks.push({

@@ -2,13 +2,13 @@ package com.ragsprout.agent.eval;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.ragsprout.agent.client.MilvusClientWrapper;
-import com.ragsprout.agent.controller.DocumentController;
-import com.ragsprout.agent.model.AgentStep;
-import com.ragsprout.agent.model.RagResponse;
+import com.ragsprout.agent.integration.MilvusVectorClient;
+import com.ragsprout.agent.api.controller.DocumentController;
+import com.ragsprout.agent.domain.AgentStep;
+import com.ragsprout.agent.domain.RagResponse;
 import com.ragsprout.agent.repository.DocumentRepository;
 import com.ragsprout.agent.service.document.FileStorageService;
-import com.ragsprout.agent.service.rag.RagPipeline;
+import com.ragsprout.agent.service.rag.RagService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -50,9 +50,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @SpringBootTest(properties = {
         "milvus.collection-name=kb_eval_agent",
-        "spring.datasource.url=jdbc:sqlite:target/kb-agent-eval.db",
+        "spring.datasource.url=jdbc:sqlite:target/kb-agent-eval.db?busy_timeout=5000&transaction_mode=IMMEDIATE",
         "file.storage.path=target/kb-agent-eval-data/",
-        "agent.enabled=true",
         "agent.max-steps=6"
 })
 @ActiveProfiles("test")
@@ -63,11 +62,11 @@ class AgentEvalTest {
     private static final Pattern DOC_ID_IN_URL = Pattern.compile("/knowledge/([^/]+)/chunks");
 
     @Autowired private DocumentController documentController;
-    @Autowired private MilvusClientWrapper milvusClient;
+    @Autowired private MilvusVectorClient milvusClient;
     @Autowired private DocumentRepository documentRepository;
     @Autowired private FileStorageService fileStorageService;
-    @Autowired private RagPipeline ragPipeline;
-    @Autowired private com.ragsprout.agent.config.AgentConfig agentConfig;
+    @Autowired private RagService ragPipeline;
+    @Autowired private com.ragsprout.agent.config.AgentProperties agentConfig;
 
     private JsonObject manifest;
     private Path root;

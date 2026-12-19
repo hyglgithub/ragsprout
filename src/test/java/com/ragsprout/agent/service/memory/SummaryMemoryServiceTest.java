@@ -1,8 +1,8 @@
 package com.ragsprout.agent.service.memory;
 
-import com.ragsprout.agent.client.SiliconFlowClient;
-import com.ragsprout.agent.config.MemoryConfig;
-import com.ragsprout.agent.model.ChatMessage;
+import com.ragsprout.agent.integration.SiliconFlowClient;
+import com.ragsprout.agent.config.MemoryProperties;
+import com.ragsprout.agent.domain.ChatMessage;
 import com.ragsprout.agent.repository.SessionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,14 +18,14 @@ import static org.mockito.Mockito.*;
 
 class SummaryMemoryServiceTest {
 
-    private MemoryConfig config;
+    private MemoryProperties config;
     private SiliconFlowClient client;
     private SessionRepository sessionRepository;
     private SummaryMemoryService service;
 
     @BeforeEach
     void setUp() {
-        config = new MemoryConfig();
+        config = new MemoryProperties();
         config.setMaxRounds(1);
         config.setTokenThreshold(100000);
         config.setSessionTimeoutMinutes(30);

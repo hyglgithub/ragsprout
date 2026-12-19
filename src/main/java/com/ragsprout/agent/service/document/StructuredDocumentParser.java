@@ -1,6 +1,6 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.model.ParseResult;
+import com.ragsprout.agent.domain.ParseResult;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.EncryptedDocumentException;
 import org.apache.poi.sl.usermodel.Placeholder;

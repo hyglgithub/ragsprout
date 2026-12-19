@@ -1,15 +1,15 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.client.MilvusClientWrapper;
-import com.ragsprout.agent.config.AsyncUploadConfig;
-import com.ragsprout.agent.config.RagConfig;
-import com.ragsprout.agent.exception.RagException;
-import com.ragsprout.agent.model.Chunk;
-import com.ragsprout.agent.model.ParseResult;
+import com.ragsprout.agent.integration.MilvusVectorClient;
+import com.ragsprout.agent.config.AsyncUploadProperties;
+import com.ragsprout.agent.config.RagProperties;
+import com.ragsprout.agent.common.exception.RagException;
+import com.ragsprout.agent.domain.Chunk;
+import com.ragsprout.agent.domain.ParseResult;
 import com.ragsprout.agent.repository.DocumentRepository;
 import com.ragsprout.agent.service.embedding.EmbeddingService;
 import com.ragsprout.agent.service.knowledge.KnowledgeService;
-import com.ragsprout.agent.util.TextUtil;
+import com.ragsprout.agent.common.util.TextUtil;
 import io.milvus.v2.service.vector.response.QueryResp;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -45,12 +45,12 @@ public class AsyncDocumentService {
     private final DocumentService documentService;
     private final ChunkService chunkService;
     private final EmbeddingService embeddingService;
-    private final MilvusClientWrapper milvusClient;
+    private final MilvusVectorClient milvusClient;
     private final DocumentRepository documentRepository;
-    private final RagConfig ragConfig;
+    private final RagProperties ragConfig;
     private final FileStorageService fileStorageService;
     private final KnowledgeService knowledgeService;
-    private final AsyncUploadConfig asyncUploadConfig;
+    private final AsyncUploadProperties asyncUploadConfig;
     private final MeterRegistry meterRegistry;
 
     private ThreadPoolExecutor executor;

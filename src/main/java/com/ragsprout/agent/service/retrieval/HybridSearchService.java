@@ -1,7 +1,7 @@
 package com.ragsprout.agent.service.retrieval;
 
-import com.ragsprout.agent.config.RagConfig;
-import com.ragsprout.agent.model.SearchResult;
+import com.ragsprout.agent.config.RagProperties;
+import com.ragsprout.agent.domain.SearchResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -16,7 +16,7 @@ public class HybridSearchService {
 
     private final MilvusService milvusService;
     private final RerankerService rerankerService;
-    private final RagConfig ragConfig;
+    private final RagProperties ragConfig;
 
     public List<SearchResult> hybridSearch(double[] queryVector, String queryText) {
         return hybridSearch(queryVector, queryText, null);

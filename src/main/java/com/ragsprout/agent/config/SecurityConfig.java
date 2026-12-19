@@ -1,5 +1,7 @@
 package com.ragsprout.agent.config;
 
+import com.ragsprout.agent.config.CorsProperties;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.cors.CorsConfiguration;
@@ -11,9 +13,9 @@ import java.util.List;
 @Configuration
 public class SecurityConfig {
 
-    private final com.ragsprout.agent.config.CorsConfig corsConfig;
+    private final CorsProperties corsConfig;
 
-    public SecurityConfig(com.ragsprout.agent.config.CorsConfig corsConfig) {
+    public SecurityConfig(CorsProperties corsConfig) {
         this.corsConfig = corsConfig;
     }
 

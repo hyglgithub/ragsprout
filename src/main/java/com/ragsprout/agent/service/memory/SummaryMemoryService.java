@@ -1,11 +1,11 @@
 package com.ragsprout.agent.service.memory;
 
-import com.ragsprout.agent.client.SiliconFlowClient;
-import com.ragsprout.agent.config.MemoryConfig;
-import com.ragsprout.agent.model.ChatMessage;
-import com.ragsprout.agent.model.ChatSession;
+import com.ragsprout.agent.integration.SiliconFlowClient;
+import com.ragsprout.agent.config.MemoryProperties;
+import com.ragsprout.agent.domain.ChatMessage;
+import com.ragsprout.agent.domain.ChatSession;
 import com.ragsprout.agent.repository.SessionRepository;
-import com.ragsprout.agent.util.TextUtil;
+import com.ragsprout.agent.common.util.TextUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 public class SummaryMemoryService implements SessionMemoryService {
 
-    private final MemoryConfig config;
+    private final MemoryProperties config;
     private final SiliconFlowClient siliconFlowClient;
     private final SessionRepository sessionRepository;
     private final Map<String, ChatSession> sessionStore = new ConcurrentHashMap<>();

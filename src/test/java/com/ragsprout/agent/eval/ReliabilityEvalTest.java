@@ -2,12 +2,12 @@ package com.ragsprout.agent.eval;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.ragsprout.agent.client.MilvusClientWrapper;
+import com.ragsprout.agent.integration.MilvusVectorClient;
 import com.ragsprout.agent.config.SQLiteConfig;
-import com.ragsprout.agent.controller.AsyncDocumentController;
-import com.ragsprout.agent.controller.DocumentController;
-import com.ragsprout.agent.exception.RagException;
-import com.ragsprout.agent.model.Chunk;
+import com.ragsprout.agent.api.controller.AsyncDocumentController;
+import com.ragsprout.agent.api.controller.DocumentController;
+import com.ragsprout.agent.common.exception.RagException;
+import com.ragsprout.agent.domain.Chunk;
 import com.ragsprout.agent.repository.DocumentRepository;
 import com.ragsprout.agent.service.document.AsyncDocumentService;
 import com.ragsprout.agent.service.document.FileStorageService;
@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @SpringBootTest(properties = {
         "milvus.collection-name=kb_eval_reliability",
-        "spring.datasource.url=jdbc:sqlite:target/kb-reliability-eval.db",
+        "spring.datasource.url=jdbc:sqlite:target/kb-reliability-eval.db?busy_timeout=5000&transaction_mode=IMMEDIATE",
         "file.storage.path=target/kb-reliability-eval-data/",
         "url-import.allow-private-hosts=true",
         "async-upload.workers=3",
@@ -60,7 +60,7 @@ class ReliabilityEvalTest {
     @Autowired private AsyncDocumentController asyncDocumentController;
     @Autowired private AsyncDocumentService asyncDocumentService;
     @Autowired private DocumentController documentController;
-    @Autowired private MilvusClientWrapper milvusClient;
+    @Autowired private MilvusVectorClient milvusClient;
     @Autowired private DocumentRepository documentRepository;
     @Autowired private FileStorageService fileStorageService;
     @Autowired private OcrService ocrService;

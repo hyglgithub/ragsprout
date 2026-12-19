@@ -90,7 +90,7 @@ pnpm lint     # oxlint
 
 | 层级 | 技术 |
 |------|------|
-| 后端 | Java 17, Spring Boot 3.2.5, OkHttp, Gson, Lombok |
+| 后端 | Java 21, Spring Boot 3.2.5, OkHttp, Gson, Lombok |
 | 前端 | React 18, TypeScript, rspack, CSS Modules, Zustand（基于 DeepSeek chat-demo 界面） |
 | 向量数据库 | Milvus 2.6.6 (HNSW + BM25) |
 | 存储 | SQLite (会话), 本地文件系统 (文件) |
@@ -100,100 +100,93 @@ pnpm lint     # oxlint
 ## 架构
 
 ```
-用户 → React SPA → Spring Boot API
-                        ├── 意图识别 → 路由调度（带附件时直接走知识路径并限定附件文档）
-                        ├── 知识路径: 问题重写 → Embedding → 混合检索 → Rerank → LLM 生成
-                        ├── 工具路径: Function Calling → 工具执行 → LLM 生成
-                        ├── 闲聊路径: 直接回复
-                        └── 澄清路径: 引导式回复
+用户 → React SPA → Spring Boot API (SSE: thinking/search/step/token/done/error)
+                        │
+                        └── RagService（唯一门面，保留 Controller/SSE 契约）
+                              └── Pi Agent 核心（PiAgentService → dev.pi.agent.AgentLoop）
+                                    ├── 模型层 dev.pi.ai（OpenAI 兼容适配器 / SiliconFlow enable_thinking）
+                                    ├── 原生工具 PiToolCatalog（PiTool = AgentTool + 元数据）
+                                    │     ├── 知识库：search_knowledge / list_documents / read_document / get_chunk_context
+                                    │     ├── 业务：getOrderStatus / getUserAnnualLeave
+                                    │     ├── 联网：web_search / fetch_url（仅 search=true 可见）
+                                    │     └── 系统：use_skill（模型自主加载技能）
+                                    ├── 技能 PiSkillRegistry（classpath:pi/skills/*/SKILL.md）
+                                    ├── Hooks：步数上限强制收尾 / 上下文预算 / 多跳提醒 / 工具错误标记
+                                    └── 事件桥 + 持久化：step/search/token/thinking/done、引用归一化、SQLite
 ```
+
+应用以 **Pi（vendored pi-agent-java 的 `AgentLoop` + `dev.pi.ai` 模型层）为唯一 Agent 核心**，模型自主决定工具调用、技能加载与多步执行；旧的手写 Agent 循环与意图分流链路（原 `AgentService`、`FunctionCallService`）已移除。
 
 ## 项目结构
 
 ```
 ragsprout/
-├── src/                                    # 后端 (Spring Boot)
-│   ├── main/java/com/ragsprout/agent/
-│   │   ├── client/                         # 外部服务客户端
-│   │   │   ├── MilvusClientWrapper.java    # Milvus 向量数据库客户端
-│   │   │   └── SiliconFlowClient.java      # SiliconFlow API 客户端
-│   │   ├── config/                         # 配置类
-│   │   │   ├── ApiKeyConfig.java           # 认证开关
-│   │   │   ├── MilvusConfig.java           # Milvus 连接配置
-│   │   │   ├── RagConfig.java              # RAG 参数配置
-│   │   │   ├── SiliconFlowConfig.java      # 模型 & API 配置
-│   │   │   └── ...                         # 其他配置 (CORS, 日志, 存储等)
-│   │   ├── controller/                     # API 控制器
-│   │   │   ├── AuthController.java         # 认证接口 (/api/auth/*)
-│   │   │   ├── DocumentController.java     # 文档管理 (/api/documents/*)
-│   │   │   ├── RagController.java          # 同步问答 (/api/rag/query)
-│   │   │   ├── StreamController.java       # 流式问答 (/api/rag/stream)
-│   │   │   └── SessionController.java      # 会话管理 (/api/sessions/*)
-│   │   ├── filter/                         # Servlet 过滤器
-│   │   │   ├── ApiKeyAuthFilter.java       # API Key 认证过滤器
-│   │   │   └── RequestLoggingFilter.java   # 请求日志 & Correlation-Id
-│   │   ├── health/                         # 健康检查
-│   │   │   ├── MilvusHealthIndicator.java
-│   │   │   └── SiliconFlowHealthIndicator.java
-│   │   ├── model/                          # 数据模型
-│   │   ├── repository/                     # SQLite 数据访问
-│   │   ├── service/                        # 业务逻辑
-│   │   │   ├── rag/RagPipeline.java        # RAG 核心流水线
-│   │   │   ├── intent/IntentClassifier.java # 意图分类
-│   │   │   ├── rewrite/QueryRewriter.java  # 问题重写
-│   │   │   ├── embedding/                  # 向量化服务
-│   │   │   ├── retrieval/                  # 混合检索 (dense + BM25 + RRF)
-│   │   │   ├── generation/                 # LLM 生成
-│   │   │   ├── memory/                     # 会话记忆 & 摘要压缩
-│   │   │   ├── tool/                       # 工具调用 (Function Calling)
-│   │   │   └── document/                   # 文档解析 & 分块（Excel/CSV/DOCX 结构化、图片识别、自动命名）
-│   │   └── util/
-│   │       └── TextUtil.java               # 文本分块 (Markdown 标题/表格感知、递归)
-│   └── main/resources/
-│       ├── application.yml                 # 默认配置
-│       ├── application-dev.yml             # 开发环境配置
-│       ├── application-prod.yml            # 生产环境配置
-│       └── logback-spring.xml              # 日志配置
-│
-├── frontend/                               # 前端 (React 18 + rspack + CSS Modules)
-│   ├── src/
-│   │   ├── app/                            # 应用壳、主题、移动端适配
-│   │   ├── components/
-│   │   │   ├── auth/                       # 访问令牌登录
-│   │   │   ├── chatInput/                  # 输入框、附件、语音、思考/搜索开关
-│   │   │   ├── files/                      # 附件卡片与预览
-│   │   │   ├── knowledge/                  # 知识库文档列表、独立双栏分段管理器
-│   │   │   ├── markdown/                   # Markdown / 代码高亮 / 公式 / 图表
-│   │   │   ├── messages/                   # 消息列表、分支切换、朗读、重新生成
-│   │   │   ├── search/                     # 引用角标、悬浮来源卡片
-│   │   │   ├── session/                    # 会话页 / 欢迎页
-│   │   │   ├── settings/                   # 主题、语言、音色、数据管理、服务状态
-│   │   │   ├── sider/                      # 会话侧边栏
-│   │   │   └── base/                       # 基础组件
-│   │   ├── i18n/                           # 中英文文案
-│   │   ├── services/
-│   │   │   ├── api/                        # 请求封装、SSE 事件适配、文档接口
-│   │   │   ├── auth.ts                     # 启动鉴权与登录
-│   │   │   ├── chat/store.ts               # 会话、流式、分支与草稿状态
-│   │   │   ├── chat/db.ts                  # 后端会话读写 + 本地附件原件
-│   │   │   ├── speech/readAloud.ts         # 浏览器朗读
-│   │   │   └── settings.ts                 # localStorage 设置
-│   │   └── utils/                          # 工具函数
-│   └── rspack.config.ts                    # rspack 构建与开发代理配置
-│
-├── docs-site/                              # 文档站 (VitePress)
-│   ├── guide/
-│   │   ├── quick-start.md                  # 快速开始
-│   │   ├── deployment.md                   # 部署指南
-│   │   ├── configuration.md                # 配置说明
-│   │   └── architecture.md                 # 架构说明
-│   └── api/
-│       └── endpoints.md                    # API 接口文档
-│
-├── docker-compose.yml                      # 服务编排 (Milvus + App)
-├── Dockerfile                              # 多阶段构建
-└── pom.xml                                 # Maven 依赖
+├── src/main/java/
+│   ├── com/ragsprout/agent/                 # 应用外壳（Spring Boot）
+│   │   ├── RagSproutApplication.java        # 启动入口
+│   │   ├── api/                             # HTTP / SSE 接入层
+│   │   │   ├── controller/                  #   RagController、StreamController、DocumentController…
+│   │   │   ├── filter/                      #   鉴权与请求日志过滤器
+│   │   │   ├── handler/                     #   GlobalExceptionHandler（统一异常）
+│   │   │   └── health/                      #   Milvus / SiliconFlow 健康检查
+│   │   ├── common/                          # 通用基础设施
+│   │   │   ├── exception/                   #   RagException 业务异常体系
+│   │   │   └── util/                        #   TextUtil 文本/历史格式化工具
+│   │   ├── config/                          # @Configuration 与 @ConfigurationProperties
+│   │   │                                    #   *Properties：Agent/ApiKey/AsyncUpload/Cors/FileStorage/
+│   │   │                                    #   Memory/Milvus/Ocr/Rag/Rewrite/SiliconFlow/UrlImport
+│   │   │                                    #   配置类：SQLiteConfig、SecurityConfig、WebConfig、
+│   │   │                                    #   ActuatorConfig、OpenApiConfig、ChunkOrderBackfillConfig
+│   │   ├── domain/                          # 领域模型：RagResponse、AgentStep、ChatMessage、Chunk、SearchHit…
+│   │   ├── integration/                     # 外部服务客户端：MilvusVectorClient、SiliconFlowClient、DeepSeekWebClient
+│   │   ├── repository/                      # SQLite 数据访问：Document/Session/FolderRepository
+│   │   ├── core/                            # ★ Pi Agent 核心
+│   │   │   ├── PiAgentService.java          #   请求编排、AgentLoop 配置与 hooks、事件桥、持久化
+│   │   │   ├── PiAgentSupport.java          #   提示组装、截断/预算、参数摘要、持久化辅助
+│   │   │   ├── SourceRegistry.java          #   每请求引用注册表
+│   │   │   ├── ToolContext.java             #   每请求工具执行上下文
+│   │   │   ├── tool/                        #   原生工具契约：PiTool、PiToolAdapter、PiToolCatalog、UseSkillTool
+│   │   │   └── skill/                       #   技能加载：PiSkill、PiSkillRegistry
+│   │   ├── service/                         # 领域服务（按业务能力分包）
+│   │   │   ├── auth/                        #   AuthTokenService
+│   │   │   ├── document/                    #   文档解析/分块/OCR/入库/异步任务
+│   │   │   ├── embedding/                   #   向量化
+│   │   │   ├── knowledge/                   #   知识库与检索编排
+│   │   │   ├── memory/                      #   会话记忆与摘要压缩（SQLite）
+│   │   │   ├── prompt/                      #   PromptService（系统提示基底）
+│   │   │   ├── rag/                         #   RagService（Pi 门面）、CitationService（引用归一化）
+│   │   │   ├── retrieval/                   #   MilvusService、HybridSearchService、RerankerService
+│   │   │   └── rewrite/                     #   QueryRewriter
+│   │   └── tool/                            # 领域工具 SPI：ToolHandler、ToolRegistry + 8 个工具实现
+│   └── dev/pi/                              # vendored pi-agent-java（ai / agent / telemetry，来源见 third-party/）
+├── src/main/resources/
+│   ├── pi/skills/*/SKILL.md                 # 内置技能：knowledge-qa / business-data / comparison-multihop / web-research
+│   ├── application*.yml                     # 配置（agent.model / max-steps / web-search 等）
+│   ├── schema.sql / logback-spring.xml / ocr/
+├── src/test/java/                           # 与主代码同包结构的单元测试 + eval + integration
+├── frontend/                                # React 18 + rspack 前端
+├── docs-site/                               # VitePress 文档站
+├── docs/                                    # 设计/目标/质量文档（ARCHITECTURE.md 结构说明，EXTENDING.md 扩展指南）
+├── third-party/pi-agent-java/               # 上游 LICENSE / NOTICE / 本地补丁记录
+├── start.sh / Dockerfile / docker-compose.yml
+└── pom.xml                                  # Java 21 + Spring Boot 3.2.5 + Jackson（pi-ai 依赖）
 ```
+
+### 包名规范
+
+- 根包 `com.ragsprout.agent`，按“职责分层 + 业务能力”组织：`api`（接入）、`core`（Pi Agent 核心）、`service.<能力>`（领域服务）、`tool`（领域工具 SPI）、`integration`（外部客户端）、`repository`（数据访问）、`domain`（模型）、`config`（配置）、`common`（通用设施）。
+- 配置类后缀：`@ConfigurationProperties` 属性类统一命名 `XxxProperties`；`@Configuration` 装配/启动类统一命名 `XxxConfig`（`SQLiteConfig`、`WebConfig`、`ChunkOrderBackfillConfig` 等）。
+- 基础设施实现以职责命名：`MilvusVectorClient`（Milvus 访问）、`RagService`（RAG 请求门面）、`PiAgentService` / `PiAgentSupport`（Pi 核心与辅助）。
+- `dev/pi/**` 为 vendored 上游代码，保留上游包名，不并入 `com.ragsprout.agent`。
+
+### 扩展方式
+
+> 完整示例与字段说明见 [`docs/EXTENDING.md`](docs/EXTENDING.md)。工具与技能各只有一个扩展入口。
+
+- **新增工具（唯一入口：`ToolHandler`）**：实现 `ToolHandler`（`getDefinition()` 返回 JSON-Schema、`execute(args, ToolContext)`、可覆写 `category()/readOnly()/requiresWebSearch()`）并标注 `@Component` 即可——`ToolRegistry` 自动收集全部 `ToolHandler` Bean，`PiToolCatalog/PiToolAdapter` 适配为 Pi 原生 `PiTool`（`dev.pi.agent.AgentTool` 元数据扩展）。无需手工注册，也不存在第二种工具注册方式。
+- **新增技能（唯一位置：`src/main/resources/pi/skills/<name>/SKILL.md`）**：添加 frontmatter（`name`、`description`、可选 `auto-load`、`allowed-tools`）与正文，重新打包后生效；`auto-load: true` 直接拼入系统提示，其余进入技能目录由模型通过 `use_skill` 自主加载。不设外部目录入口。
+- **模型/参数**：`SiliconFlowProperties` 管理 baseUrl/apiKey/maxTokens，`AgentProperties` 管理模型、步数、截断与预算；thinking 对应 `enable_thinking` 与 maxTokens 8192。
+- **边界**：`dev/pi/**` 为上游 vendored 代码，仅在确有必要时做最小补丁并记录到 `third-party/pi-agent-java/NOTICE.md`；业务逻辑全部留在 `com.ragsprout.agent`。
 
 ## 文档
 

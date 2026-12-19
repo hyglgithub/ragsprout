@@ -1,6 +1,6 @@
 package com.ragsprout.agent.service.retrieval;
 
-import com.ragsprout.agent.model.SearchResult;
+import com.ragsprout.agent.domain.SearchResult;
 
 import java.util.List;
 import java.util.Map;

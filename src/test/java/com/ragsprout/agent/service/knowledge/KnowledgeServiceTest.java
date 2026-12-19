@@ -1,6 +1,6 @@
 package com.ragsprout.agent.service.knowledge;
 
-import com.ragsprout.agent.client.MilvusClientWrapper;
+import com.ragsprout.agent.integration.MilvusVectorClient;
 import com.ragsprout.agent.repository.DocumentRepository;
 import com.ragsprout.agent.repository.FolderRepository;
 import com.ragsprout.agent.service.document.FileStorageService;
@@ -20,7 +20,7 @@ class KnowledgeServiceTest {
 
     private FolderRepository folderRepository;
     private DocumentRepository documentRepository;
-    private MilvusClientWrapper milvusClient;
+    private MilvusVectorClient milvusClient;
     private FileStorageService fileStorageService;
     private KnowledgeService knowledgeService;
 
@@ -28,7 +28,7 @@ class KnowledgeServiceTest {
     void setUp() {
         folderRepository = mock(FolderRepository.class);
         documentRepository = mock(DocumentRepository.class);
-        milvusClient = mock(MilvusClientWrapper.class);
+        milvusClient = mock(MilvusVectorClient.class);
         fileStorageService = mock(FileStorageService.class);
         knowledgeService = new KnowledgeService(
                 folderRepository, documentRepository, milvusClient, fileStorageService);

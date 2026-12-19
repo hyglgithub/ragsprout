@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS messages (
     citations TEXT,
     thinking TEXT,
     thinking_seconds INTEGER,
+    thinking_duration_ms INTEGER,
     search_results TEXT,
     attachments TEXT,
     agent_steps TEXT,

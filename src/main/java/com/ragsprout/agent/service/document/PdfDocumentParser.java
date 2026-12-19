@@ -1,8 +1,8 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.config.OcrConfig;
-import com.ragsprout.agent.model.ParseResult;
-import com.ragsprout.agent.util.TextUtil;
+import com.ragsprout.agent.config.OcrProperties;
+import com.ragsprout.agent.domain.ParseResult;
+import com.ragsprout.agent.common.util.TextUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -38,9 +38,9 @@ class PdfDocumentParser {
             Pattern.CASE_INSENSITIVE);
 
     private final OcrService ocrService;
-    private final OcrConfig config;
+    private final OcrProperties config;
 
-    PdfDocumentParser(OcrService ocrService, OcrConfig config) {
+    PdfDocumentParser(OcrService ocrService, OcrProperties config) {
         this.ocrService = ocrService;
         this.config = config;
     }

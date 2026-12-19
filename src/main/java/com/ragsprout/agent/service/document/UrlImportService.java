@@ -1,14 +1,14 @@
 package com.ragsprout.agent.service.document;
 
-import com.ragsprout.agent.client.MilvusClientWrapper;
-import com.ragsprout.agent.config.RagConfig;
-import com.ragsprout.agent.config.UrlImportConfig;
-import com.ragsprout.agent.exception.RagException;
-import com.ragsprout.agent.model.Chunk;
+import com.ragsprout.agent.integration.MilvusVectorClient;
+import com.ragsprout.agent.config.RagProperties;
+import com.ragsprout.agent.config.UrlImportProperties;
+import com.ragsprout.agent.common.exception.RagException;
+import com.ragsprout.agent.domain.Chunk;
 import com.ragsprout.agent.repository.DocumentRepository;
 import com.ragsprout.agent.service.embedding.EmbeddingService;
 import com.ragsprout.agent.service.knowledge.KnowledgeService;
-import com.ragsprout.agent.util.TextUtil;
+import com.ragsprout.agent.common.util.TextUtil;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -87,20 +87,20 @@ public class UrlImportService {
             "p", "div", "section", "article", "main", "header", "footer", "aside", "nav", "figure",
             "figcaption", "address", "details", "summary", "dl", "dt", "dd", "center");
 
-    private final UrlImportConfig config;
+    private final UrlImportProperties config;
     private final KnowledgeService knowledgeService;
     private final ChunkService chunkService;
     private final EmbeddingService embeddingService;
-    private final MilvusClientWrapper milvusClient;
+    private final MilvusVectorClient milvusClient;
     private final DocumentRepository documentRepository;
     private final FileStorageService fileStorageService;
-    private final RagConfig ragConfig;
+    private final RagProperties ragConfig;
     private final OkHttpClient httpClient;
 
-    public UrlImportService(UrlImportConfig config, KnowledgeService knowledgeService, ChunkService chunkService,
-                            EmbeddingService embeddingService, MilvusClientWrapper milvusClient,
+    public UrlImportService(UrlImportProperties config, KnowledgeService knowledgeService, ChunkService chunkService,
+                            EmbeddingService embeddingService, MilvusVectorClient milvusClient,
                             DocumentRepository documentRepository, FileStorageService fileStorageService,
-                            RagConfig ragConfig) {
+                            RagProperties ragConfig) {
         this.config = config;
         this.knowledgeService = knowledgeService;
         this.chunkService = chunkService;

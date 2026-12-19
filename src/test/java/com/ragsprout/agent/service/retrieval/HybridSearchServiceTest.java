@@ -1,7 +1,7 @@
 package com.ragsprout.agent.service.retrieval;
 
-import com.ragsprout.agent.config.RagConfig;
-import com.ragsprout.agent.model.SearchResult;
+import com.ragsprout.agent.config.RagProperties;
+import com.ragsprout.agent.domain.SearchResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -16,14 +16,14 @@ class HybridSearchServiceTest {
 
     private MilvusService milvusService;
     private RerankerService rerankerService;
-    private RagConfig ragConfig;
+    private RagProperties ragConfig;
     private HybridSearchService hybridSearchService;
 
     @BeforeEach
     void setUp() {
         milvusService = mock(MilvusService.class);
         rerankerService = mock(RerankerService.class);
-        ragConfig = new RagConfig();
+        ragConfig = new RagProperties();
         ragConfig.setTopK(3);
         ragConfig.setDenseRecallTopK(20);
         ragConfig.setSparseRecallTopK(20);
