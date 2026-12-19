@@ -22,7 +22,14 @@ mvn spring-boot:run
 
 # Run with dev profile (DEBUG logging)
 mvn spring-boot:run -Dspring-boot.run.profiles=dev
+
+# Fast local stack launcher (existing untracked start.sh, not in git)
+bash start.sh            # ensure Docker/Milvus + backend jar (JDK 17, UTF-8 flags) + frontend + health check
+bash start.sh status     # show Milvus / backend / frontend status
+bash start.sh stop       # stop backend + frontend (containers stay up)
 ```
+
+`start.sh` is a **local-only** launcher excluded via `.git/info/exclude` (do not `git add -f` it). It embeds local API keys, defaults `AGENT_MODEL=Qwen/Qwen3-30B-A3B-Instruct-2507`, starts the backend from `target/ragsprout-1.0.0-SNAPSHOT.jar` with `-Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8` (required for Milvus BM25 with Chinese queries on Windows), and starts the frontend if needed.
 
 Integration tests (`RagIntegrationTest`, `EndToEndTest`, `TestDataInitializer`, `ProductionFeaturesTest`, `RagSproutApplicationTests`) run under the `test` profile (`src/test/resources/application-test.yml`): isolated SQLite file `target/ragsprout-test.db`, storage under `target/test-data/`, Milvus collection `customer_service_chunks_test` and a test auth token path — they never touch the live database/collection. Live LLM tests need `SILICONFLOW_API_KEY` (RagIntegrationTest skips via `assumeTrue` when unset); `TestDataInitializer` deletes its own `faq-001` rows.
 
